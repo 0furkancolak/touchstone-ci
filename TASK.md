@@ -1,4 +1,4 @@
-# mini-ci
+# touchstone-ci
 
 Yeni commit'te testleri yalıtılmış çalıştırır.
 
