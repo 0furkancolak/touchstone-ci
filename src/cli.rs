@@ -15,17 +15,8 @@ pub struct Arguments {
 
 #[derive(Subcommand)]
 pub enum Action {
-    /// Wait for new commits on a branch and test each of them
-    Watch {
-        /// Branch to watch [default: the checked out branch]
-        #[arg(long)]
-        branch: Option<String>,
-        /// Seconds between two looks at the branch
-        #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..=3600))]
-        interval: u64,
-        #[command(flatten)]
-        config: ConfigArgument,
-    },
+    /// Wait for new commits on one or more branches and test each of them
+    Watch(WatchArguments),
     /// Test one commit now
     Run {
         #[arg(default_value = "HEAD")]
@@ -65,6 +56,27 @@ pub enum Action {
     },
     /// Remove containers left behind by a killed touchstone-ci
     Clean,
+}
+
+#[derive(Args)]
+pub struct WatchArguments {
+    /// Branch to watch, can be given several times [default: the checked out branch]
+    #[arg(long = "branch", value_name = "BRANCH")]
+    pub branches: Vec<String>,
+    /// When several commits arrive together, test only the newest
+    #[arg(long)]
+    pub latest_only: bool,
+    /// Seconds between two looks at the branches
+    #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..=3600))]
+    pub interval: u64,
+    /// How often a commit is tested again after a docker problem
+    #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(0..=20))]
+    pub retries: u32,
+    /// Seconds before the first retry, doubled for each further one up to 5 minutes
+    #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..=300))]
+    pub retry_wait: u64,
+    #[command(flatten)]
+    pub config: ConfigArgument,
 }
 
 #[derive(Args)]

@@ -42,7 +42,7 @@ pub enum Status {
 impl Status {
     /// Whether the commit needs no further test when watching resumes.
     fn is_final(self) -> bool {
-        !matches!(self, Self::Running | Self::Interrupted)
+        matches!(self, Self::Passed | Self::Failed | Self::TimedOut)
     }
 }
 

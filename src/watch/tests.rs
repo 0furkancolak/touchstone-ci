@@ -1,8 +1,14 @@
 use super::*;
+use crate::tester::RetryPolicy;
 use crate::testing::Fixture;
 
 fn poll(fixture: &Fixture) -> BranchState {
-    Watcher { pipeline: fixture.pipeline(), branch: "main".to_owned() }.poll().unwrap()
+    poll_with(fixture, Backlog::TestAll)
+}
+
+fn poll_with(fixture: &Fixture, backlog: Backlog) -> BranchState {
+    let tester = Tester { pipeline: fixture.pipeline(), retry: RetryPolicy::NEVER };
+    Watcher { tester, branches: Vec::new(), backlog }.poll("main").unwrap()
 }
 
 fn tested_sources(fixture: &Fixture) -> Vec<String> {
@@ -70,4 +76,28 @@ fn deleted_branch_can_come_back() {
     fixture.files.git(&["branch", "--move", "away", "main"]);
     assert_eq!(poll(&fixture), BranchState::Present);
     assert_eq!(tested_sources(&fixture), ["one"]);
+}
+
+#[test]
+fn newest_commit_stands_for_the_backlog() {
+    let fixture = Fixture::with_steps(&["pass"]);
+    poll(&fixture);
+    for content in ["one", "two", "three"] {
+        fixture.commit_file(content);
+    }
+    poll_with(&fixture, Backlog::TestNewest);
+    poll(&fixture);
+    assert_eq!(tested_sources(&fixture), ["three"]);
+}
+
+#[test]
+fn commit_with_a_docker_problem_is_tested_again_after_a_restart() {
+    let mut fixture = Fixture::with_steps(&["break and stop"]);
+    poll(&fixture);
+    fixture.commit_file("one");
+    poll(&fixture);
+    fixture.runner.stop = Default::default();
+    fixture.config.steps[0].run = "pass".to_owned();
+    poll(&fixture);
+    assert_eq!(tested_sources(&fixture), ["one", "one"]);
 }

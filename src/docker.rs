@@ -93,11 +93,16 @@ impl ContainerRunner for DockerRunner<'_> {
     ) -> Result<StepEnding> {
         let command = docker(["exec", &container.0, "sh", "-c", JOIN_STREAMS, "sh", script]);
         let supervision = Supervision { timeout: self.config.limits.step_timeout(), stop: self.docker.stop };
-        Ok(match process::run_logged(command, &supervision, log).context("cannot run `docker exec`")? {
-            Ending::Exited(status) => step_ending(status),
-            Ending::TimedOut => StepEnding::TimedOut,
-            Ending::Stopped => StepEnding::Interrupted,
-        })
+        let ending =
+            match process::run_logged(command, &supervision, log).context("cannot run `docker exec`")? {
+                Ending::Exited(status) => step_ending(status),
+                Ending::TimedOut => StepEnding::TimedOut,
+                Ending::Stopped => StepEnding::Interrupted,
+            };
+        if let StepEnding::Failed { .. } = ending {
+            ensure_running(container)?;
+        }
+        Ok(ending)
     }
 
     fn remove_containers(&self) -> Result<usize> {
@@ -163,6 +168,14 @@ fn create_command(config: &Config, owner_label: &str) -> Command {
 
 fn lifetime_seconds(config: &Config) -> u64 {
     config.limits.step_seconds * config.steps.len() as u64 + LIFETIME_MARGIN_SECONDS
+}
+
+/// `docker exec` reports a lost container or daemon with an exit code that looks like a failed step.
+fn ensure_running(container: &ContainerId) -> Result<()> {
+    let state = run_to_end(docker(["container", "inspect", "--format", "{{.State.Running}}", &container.0]))
+        .context("the container was lost during the step")?;
+    ensure!(state.trim() == "true", "the container ended during the step");
+    Ok(())
 }
 
 fn remove_command(containers: &[String]) -> Command {

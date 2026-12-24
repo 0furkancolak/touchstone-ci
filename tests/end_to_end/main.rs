@@ -4,3 +4,4 @@ mod real;
 mod records;
 #[path = "../support/repository.rs"]
 mod repository;
+mod watching;

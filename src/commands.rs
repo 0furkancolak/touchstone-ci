@@ -2,7 +2,7 @@
 
 mod records;
 
-use crate::cli::{Action, Arguments};
+use crate::cli::{Action, Arguments, WatchArguments};
 use crate::config::{self, Config};
 use crate::docker::{Docker, DockerRunner};
 use crate::git::Repository;
@@ -10,7 +10,8 @@ use crate::pipeline::Pipeline;
 use crate::report;
 use crate::stop::StopFlag;
 use crate::store::{PruneMode, Status, StepOutput, Store, StoreLock};
-use crate::watch::Watcher;
+use crate::tester::{RetryPolicy, Tester};
+use crate::watch::{Backlog, Watcher};
 use anyhow::{Context, Result};
 use records::ListFormat;
 use std::path::{Path, PathBuf};
@@ -26,9 +27,9 @@ pub fn execute(arguments: Arguments) -> Result<ExitCode> {
     let store = Store::of(&repository);
     let load_config = |path: Option<PathBuf>| load_config(path, &arguments.repo);
     match arguments.action {
-        Action::Watch { branch, interval, config } => {
-            let config = load_config(config.config)?;
-            watch(&repository, &store, &config, branch, Duration::from_secs(interval))
+        Action::Watch(watch_arguments) => {
+            let config = load_config(watch_arguments.config.config.clone())?;
+            watch(&repository, &store, &config, watch_arguments)
         }
         Action::Run { commit, config, follow } => {
             let output = if follow { StepOutput::LogAndTerminal } else { StepOutput::LogOnly };
@@ -58,21 +59,33 @@ fn watch(
     repository: &Repository,
     store: &Store,
     config: &Config,
-    branch: Option<String>,
-    interval: Duration,
+    arguments: WatchArguments,
 ) -> Result<ExitCode> {
-    let branch = branch.map_or_else(|| repository.current_branch(), Ok)?;
-    repository
-        .branch_tip(&branch)?
-        .with_context(|| format!("there is no branch `{branch}` with a commit"))?;
+    let branches = branches_to_watch(repository, arguments.branches)?;
+    let backlog = if arguments.latest_only { Backlog::TestNewest } else { Backlog::TestAll };
+    let retry =
+        RetryPolicy { retries: arguments.retries, first_wait: Duration::from_secs(arguments.retry_wait) };
     let stop = StopFlag::from_signals()?;
     let (runner, _lock) = prepare(store, config, &stop)?;
-    report::say(&format!("watching branch {branch}, Ctrl-C stops"));
-    let pipeline =
-        Pipeline { repository, store, config, runner: &runner, stop: &stop, output: StepOutput::LogOnly };
-    Watcher { pipeline, branch }.run(interval)?;
+    report::say(&format!("watching {}, Ctrl-C stops", branches.join(", ")));
+    let output = StepOutput::LogOnly;
+    let pipeline = Pipeline { repository, store, config, runner: &runner, stop: &stop, output };
+    let tester = Tester { pipeline, retry };
+    Watcher { tester, branches, backlog }.run(Duration::from_secs(arguments.interval))?;
     report::say("stopped");
     Ok(ExitCode::SUCCESS)
+}
+
+fn branches_to_watch(repository: &Repository, mut branches: Vec<String>) -> Result<Vec<String>> {
+    if branches.is_empty() {
+        branches.push(repository.current_branch()?);
+    }
+    for branch in &branches {
+        repository
+            .branch_tip(branch)?
+            .with_context(|| format!("there is no branch `{branch}` with a commit"))?;
+    }
+    Ok(branches)
 }
 
 fn run(
@@ -87,7 +100,7 @@ fn run(
     let stop = StopFlag::from_signals()?;
     let (runner, _lock) = prepare(store, config, &stop)?;
     let pipeline = Pipeline { repository, store, config, runner: &runner, stop: &stop, output };
-    let record = pipeline.test_commit(&commit)?;
+    let record = Tester { pipeline, retry: RetryPolicy::NEVER }.test(&commit)?;
     Ok(match record.status {
         Status::Passed => ExitCode::SUCCESS,
         Status::Failed | Status::TimedOut => ExitCode::from(EXIT_TESTS_FAILED),

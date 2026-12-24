@@ -21,7 +21,7 @@ pub fn commit_id(text: &str) -> CommitId {
     CommitId::try_from(text.to_owned()).unwrap()
 }
 
-/// Understands the scripts `pass`, `fail`, `hang`, `stop` and `break`.
+/// Understands the scripts `pass`, `fail`, `hang`, `stop`, `break` and `break and stop`.
 #[derive(Default)]
 pub struct FakeRunner {
     pub stop: StopFlag,
@@ -52,6 +52,10 @@ impl ContainerRunner for FakeRunner {
             "stop" => {
                 self.stop.raise();
                 StepEnding::Interrupted
+            }
+            "break and stop" => {
+                self.stop.raise();
+                bail!("the container engine broke while stopping")
             }
             _ => bail!("the container engine broke"),
         })

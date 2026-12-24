@@ -1,16 +1,23 @@
-//! Finds the commits that arrived on a branch and hands them to the pipeline in order.
+//! Finds the commits that arrived on the watched branches and hands them over in order.
 
 use crate::container::ContainerRunner;
 use crate::git::CommitId;
-use crate::pipeline::Pipeline;
 use crate::report;
-use crate::store::Status;
+use crate::tester::Tester;
 use anyhow::Result;
 use std::time::Duration;
 
 pub struct Watcher<'a, R> {
-    pub pipeline: Pipeline<'a, R>,
-    pub branch: String,
+    pub tester: Tester<'a, R>,
+    pub branches: Vec<String>,
+    pub backlog: Backlog,
+}
+
+/// What to do when several commits arrive at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Backlog {
+    TestAll,
+    TestNewest,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,80 +29,84 @@ pub enum BranchState {
 impl<R: ContainerRunner> Watcher<'_, R> {
     /// Returns when the stop flag is raised.
     pub fn run(&self, interval: Duration) -> Result<()> {
-        let stop = self.pipeline.stop;
-        let mut previous = BranchState::Present;
+        let stop = self.tester.pipeline.stop;
+        let mut previous = vec![BranchState::Present; self.branches.len()];
         while !stop.is_raised() {
-            let state = self.poll()?;
-            if state == BranchState::Missing && previous == BranchState::Present {
-                report::warn(&format!("branch `{}` does not exist now, waiting for it", self.branch));
+            for (branch, previous) in self.branches.iter().zip(&mut previous) {
+                let state = self.poll(branch)?;
+                if state == BranchState::Missing && *previous == BranchState::Present {
+                    report::warn(&format!("branch `{branch}` does not exist now, waiting for it"));
+                }
+                *previous = state;
             }
-            previous = state;
             stop.sleep(interval);
         }
         Ok(())
     }
 
-    /// Looks at the branch once and tests everything that is new on it.
-    pub fn poll(&self) -> Result<BranchState> {
-        let Some(tip) = self.pipeline.repository.branch_tip(&self.branch)? else {
+    /// Looks at a branch once and tests everything that is new on it.
+    pub fn poll(&self, branch: &str) -> Result<BranchState> {
+        let Some(tip) = self.tester.pipeline.repository.branch_tip(branch)? else {
             return Ok(BranchState::Missing);
         };
-        match self.pipeline.store.last_seen(&self.branch)? {
-            None => self.remember(&tip)?,
+        match self.tester.pipeline.store.last_seen(branch)? {
+            None => self.remember(branch, &tip)?,
             Some(seen) if seen == tip => {}
-            Some(seen) => self.test_new_commits(&seen, &tip)?,
+            Some(seen) => self.test_new_commits(branch, &seen, &tip)?,
         }
         Ok(BranchState::Present)
     }
 
     /// The branch position moves only after the whole batch, so an interrupted batch continues
     /// on the next start and skips the commits that already have a result.
-    fn test_new_commits(&self, seen: &CommitId, tip: &CommitId) -> Result<()> {
-        for commit in self.commits_since(seen, tip)? {
-            if self.pipeline.stop.is_raised() {
-                return Ok(());
+    fn test_new_commits(&self, branch: &str, seen: &CommitId, tip: &CommitId) -> Result<()> {
+        let mut commits = self.commits_since(branch, seen, tip)?;
+        if commits.len() > 1 && self.backlog == Backlog::TestNewest {
+            report::say(&format!("{branch}: {} new commits, testing only the newest", commits.len()));
+            commits = vec![tip.clone()];
+        }
+        for commit in commits {
+            if !self.tester.pipeline.store.has_final_result(&commit) {
+                self.test_unless_deleted(&commit)?;
             }
-            if self.pipeline.store.has_final_result(&commit) {
-                continue;
-            }
-            if self.test_unless_deleted(&commit)? == Some(Status::Interrupted) {
+            if self.tester.pipeline.stop.is_raised() {
                 return Ok(());
             }
         }
-        self.remember(tip)
+        self.remember(branch, tip)
     }
 
-    fn commits_since(&self, seen: &CommitId, tip: &CommitId) -> Result<Vec<CommitId>> {
+    fn commits_since(&self, branch: &str, seen: &CommitId, tip: &CommitId) -> Result<Vec<CommitId>> {
         if self.exists(seen)? {
-            return self.pipeline.repository.new_commits(seen, tip);
+            return self.tester.pipeline.repository.new_commits(seen, tip);
         }
         report::warn(&format!(
             "the last seen commit {} was deleted from the repository, only the tip of `{}` is tested",
             seen.short(),
-            self.branch
+            branch
         ));
         Ok(vec![tip.clone()])
     }
 
-    /// `None` if the commit was deleted while it waited for its turn, as `git gc` does after a reset.
-    fn test_unless_deleted(&self, commit: &CommitId) -> Result<Option<Status>> {
-        match self.pipeline.test_commit(commit) {
-            Ok(record) => Ok(Some(record.status)),
+    /// Skips a commit that was deleted while it waited for its turn, as `git gc` does after a reset.
+    fn test_unless_deleted(&self, commit: &CommitId) -> Result<()> {
+        match self.tester.test(commit) {
+            Ok(_) => Ok(()),
             // Looked up only after the failure, because the commit can vanish at any moment before it.
             Err(_) if !self.exists(commit)? => {
                 report::warn(&format!("commit {} was deleted before its test, skipped", commit.short()));
-                Ok(None)
+                Ok(())
             }
             Err(error) => Err(error),
         }
     }
 
     fn exists(&self, commit: &CommitId) -> Result<bool> {
-        Ok(self.pipeline.repository.find_commit(commit.as_str())?.is_some())
+        Ok(self.tester.pipeline.repository.find_commit(commit.as_str())?.is_some())
     }
 
-    fn remember(&self, tip: &CommitId) -> Result<()> {
-        self.pipeline.store.set_last_seen(&self.branch, tip)
+    fn remember(&self, branch: &str, tip: &CommitId) -> Result<()> {
+        self.tester.pipeline.store.set_last_seen(branch, tip)
     }
 }
 

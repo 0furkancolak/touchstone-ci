@@ -9,6 +9,7 @@ mod process;
 mod report;
 mod stop;
 mod store;
+mod tester;
 #[cfg(test)]
 mod testing;
 mod watch;
