@@ -1,0 +1,94 @@
+//! The whole program with real docker. Needs a running daemon and a local image that has `sh`:
+//!
+//! ```text
+//! docker pull alpine:3.20
+//! cargo test -- --ignored
+//! ```
+
+use crate::project::{Engine, Project, wait_until};
+use std::process::Command;
+
+const SETTINGS: &str = "image = 'alpine:3.20'\n[limits]\nmemory_mb = 64\nprocesses = 32\nstep_seconds = 3";
+
+fn project(step: &str) -> Project {
+    Project::new(Engine::Real, SETTINGS, step)
+}
+
+fn docker(arguments: &[&str]) -> String {
+    let output = Command::new("docker").args(arguments).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+fn containers(project: &Project) -> usize {
+    let state = project.repository.path().canonicalize().unwrap().join(".git/mini-ci");
+    let filter = format!("label=mini-ci.owner={}", state.display());
+    docker(&["ps", "--all", "--quiet", "--filter", &filter]).lines().count()
+}
+
+fn wait_for_step(project: &Project) {
+    wait_until("the step runs", || project.stdout(&["log"]).contains("ready"));
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn container_has_no_network_and_no_privileges() {
+    let project = project("ls /sys/class/net; grep CapEff /proc/self/status; touch /workspace/new");
+    assert_eq!(project.run(&["run"]).status.code(), Some(0));
+    let log = project.stdout(&["log"]);
+    assert!(log.contains("step: first\nlo\nCapEff:\t0000000000000000\n"), "{log}");
+    assert_eq!(containers(&project), 0);
+    assert_eq!(project.repository.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn memory_limit_ends_the_step() {
+    let project = project("x=$(head -c 200000000 /dev/zero | tr '\\0' a); echo survived");
+    assert_eq!(project.run(&["run"]).status.code(), Some(1));
+    let log = project.stdout(&["log"]);
+    assert!(log.contains("exit code 137") && !log.contains("survived"), "{log}");
+    assert_eq!(containers(&project), 0);
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn process_limit_stops_a_fork_bomb() {
+    let project = project("bomb() { bomb | bomb & }; bomb; sleep 60");
+    assert_eq!(project.run(&["run"]).status.code(), Some(1));
+    assert_eq!(containers(&project), 0);
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn timeout_and_ctrl_c_remove_only_our_container() {
+    let other =
+        docker(&["run", "--detach", "--rm", "--label", "mini-ci.owner=/other", "alpine:3.20", "sleep", "60"]);
+    let project = project("echo ready; sleep 60");
+    assert_eq!(project.run(&["run"]).status.code(), Some(1));
+    assert!(project.newest_run().contains("timed out"));
+    assert_eq!(containers(&project), 0);
+
+    project.repository.commit("again");
+    let mut running = project.spawn(&["run"]);
+    wait_for_step(&project);
+    running.signal("INT");
+    assert_eq!(running.exit_code(), Some(130));
+    assert_eq!(containers(&project), 0);
+
+    assert_eq!(docker(&["ps", "--quiet", "--no-trunc", "--filter", &format!("id={other}")]), other);
+    docker(&["rm", "--force", &other]);
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn container_of_a_killed_process_is_removed_later() {
+    let project = project("echo ready; sleep 60");
+    let mut running = project.spawn(&["run"]);
+    wait_for_step(&project);
+    running.signal("KILL");
+    running.exit_code();
+    assert_eq!(containers(&project), 1);
+    assert!(project.stdout(&["clean"]).contains("removed 1 container"));
+    assert_eq!(containers(&project), 0);
+}

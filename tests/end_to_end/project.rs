@@ -1,0 +1,105 @@
+//! A repository with a step file, and the mini-ci program to run on it.
+
+use crate::repository::TestRepository;
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
+use std::process::{Child, Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const PATIENCE: Duration = Duration::from_secs(20);
+
+pub enum Engine {
+    Fake,
+    Real,
+}
+
+pub struct Project {
+    pub repository: TestRepository,
+    engine: Engine,
+}
+
+impl Project {
+    /// `step` is the script of a step that is followed by one more, which prints `second step`.
+    pub fn new(engine: Engine, settings: &str, step: &str) -> Self {
+        let repository = TestRepository::new();
+        repository.write(
+            "mini-ci.toml",
+            &format!(
+                "{settings}\n[[steps]]\nname = 'first'\nrun = '''{step}'''\n\
+                 [[steps]]\nname = 'second'\nrun = 'echo second step'\n"
+            ),
+        );
+        repository.commit("add steps");
+        let project = Self { repository, engine };
+        fs::create_dir_all(project.docker_dir().join("bin")).unwrap();
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/end_to_end/fake_docker.sh");
+        symlink(script, project.docker_dir().join("bin/docker")).unwrap();
+        project
+    }
+
+    /// Where the fake docker keeps its containers.
+    pub fn docker_dir(&self) -> PathBuf {
+        self.repository.path().join(".git/fake-docker")
+    }
+
+    pub fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_mini-ci"));
+        command.current_dir(self.repository.path()).args(arguments);
+        if let Engine::Fake = self.engine {
+            let path = std::env::var("PATH").unwrap();
+            command.env("PATH", format!("{}:{path}", self.docker_dir().join("bin").display()));
+            command.env("FAKE_DOCKER_DIR", self.docker_dir());
+        }
+        command
+    }
+
+    pub fn run(&self, arguments: &[&str]) -> Output {
+        self.command(arguments).output().unwrap()
+    }
+
+    pub fn stdout(&self, arguments: &[&str]) -> String {
+        String::from_utf8(self.run(arguments).stdout).unwrap()
+    }
+
+    pub fn spawn(&self, arguments: &[&str]) -> Background {
+        Background(self.command(arguments).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap())
+    }
+
+    /// The result of the newest run, as `list` shows it.
+    pub fn newest_run(&self) -> String {
+        self.stdout(&["list"]).lines().nth(1).unwrap_or_default().to_owned()
+    }
+}
+
+/// A mini-ci that is killed if a test fails before it ends.
+pub struct Background(Child);
+
+impl Background {
+    pub fn signal(&self, name: &str) {
+        let sent = Command::new("kill").args(["-s", name, &self.0.id().to_string()]).status().unwrap();
+        assert!(sent.success());
+    }
+
+    pub fn exit_code(&mut self) -> Option<i32> {
+        wait_until("mini-ci ends", || self.0.try_wait().unwrap().is_some());
+        self.0.wait().unwrap().code()
+    }
+}
+
+impl Drop for Background {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+pub fn wait_until(what: &str, condition: impl FnMut() -> bool) {
+    let mut condition = condition;
+    let started = Instant::now();
+    while !condition() {
+        assert!(started.elapsed() < PATIENCE, "waited too long until {what}");
+        thread::sleep(Duration::from_millis(20));
+    }
+}

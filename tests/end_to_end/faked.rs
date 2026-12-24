@@ -1,0 +1,152 @@
+//! The whole program with a stand-in for the docker command.
+
+use crate::project::{Engine, Project, wait_until};
+use std::fs;
+use std::process::Command;
+
+const HANGING_STEP: &str = "echo $$ > ../../pid; sleep 300 & wait";
+
+fn project(settings: &str, step: &str) -> Project {
+    Project::new(Engine::Fake, &format!("image = 'fake'\n{settings}"), step)
+}
+
+fn containers(project: &Project) -> usize {
+    fs::read_dir(project.docker_dir().join("containers")).map_or(0, Iterator::count)
+}
+
+fn wait_for_step(project: &Project) -> String {
+    let path = project.docker_dir().join("pid");
+    let read = || fs::read_to_string(&path).unwrap_or_default();
+    wait_until("the step runs", || read().ends_with('\n'));
+    read().trim().to_owned()
+}
+
+fn assert_process_group_is_gone(leader: &str) {
+    wait_until("the step's processes end", || {
+        let processes = Command::new("ps").args(["-A", "-o", "pgid=,stat="]).output().unwrap().stdout;
+        !String::from_utf8(processes).unwrap().lines().any(|line| {
+            let mut fields = line.split_whitespace();
+            fields.next() == Some(leader) && !fields.next().unwrap_or_default().starts_with('Z')
+        })
+    });
+}
+
+#[test]
+fn passing_commit_is_logged_and_listed() {
+    let project = project("", "test -f mini-ci.toml && echo first step");
+    let output = project.run(&["run"]);
+    assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+    let log = project.stdout(&["log"]);
+    assert!(log.contains("\nfirst step\n") && log.contains("\nsecond step\n"), "{log}");
+    assert!(project.newest_run().contains("passed"));
+    assert_eq!(containers(&project), 0);
+    assert_eq!(project.repository.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
+fn failed_step_ends_the_run() {
+    let project = project("", "echo broken >&2; exit 3");
+    assert_eq!(project.run(&["run"]).status.code(), Some(1));
+    let log = project.stdout(&["log", "main"]);
+    assert!(log.contains("broken\n[mini-ci] first: failed"), "{log}");
+    assert!(log.contains("exit code 3") && !log.contains("second step"), "{log}");
+    assert_eq!(containers(&project), 0);
+}
+
+#[test]
+fn timeout_leaves_nothing_behind() {
+    let project = project("[limits]\nstep_seconds = 1", HANGING_STEP);
+    assert_eq!(project.run(&["run"]).status.code(), Some(1));
+    assert!(project.newest_run().contains("timed out"));
+    assert_eq!(containers(&project), 0);
+    assert_process_group_is_gone(&wait_for_step(&project));
+}
+
+#[test]
+fn ctrl_c_leaves_nothing_behind() {
+    for signal in ["INT", "TERM"] {
+        let project = project("", HANGING_STEP);
+        let mut running = project.spawn(&["run"]);
+        let step = wait_for_step(&project);
+        assert_eq!(containers(&project), 1);
+        running.signal(signal);
+        assert_eq!(running.exit_code(), Some(130));
+        assert!(project.newest_run().contains("interrupted"));
+        assert_eq!(containers(&project), 0);
+        assert_process_group_is_gone(&step);
+    }
+}
+
+#[test]
+fn next_start_cleans_up_after_a_killed_process() {
+    let project = project("[limits]\nstep_seconds = 1", HANGING_STEP);
+    let mut running = project.spawn(&["run"]);
+    let step = wait_for_step(&project);
+    running.signal("KILL");
+    running.exit_code();
+    assert_eq!(containers(&project), 1);
+    assert!(project.newest_run().contains("running"));
+
+    assert!(project.stdout(&["clean"]).contains("removed 1 container"));
+    assert_eq!(containers(&project), 0);
+    assert!(project.newest_run().contains("interrupted"));
+
+    // A real container takes its processes with it, the fake one runs them on the host.
+    Command::new("kill").args(["-s", "KILL", "--", &format!("-{step}")]).status().unwrap();
+}
+
+#[test]
+fn watch_tests_new_commits_and_resumes() {
+    let project = project("", "cat number");
+    let mut watching = project.spawn(&["watch", "--interval", "1"]);
+    let last_seen = project.repository.path().join(".git/mini-ci/last-seen.toml");
+    wait_until("the branch position is saved", || last_seen.exists());
+
+    project.repository.write("number", "one");
+    project.repository.commit("one");
+    wait_until("the commit is tested", || project.newest_run().contains("passed"));
+    watching.signal("INT");
+    assert_eq!(watching.exit_code(), Some(0));
+
+    project.repository.write("number", "two");
+    project.repository.commit("two");
+    let _watching = project.spawn(&["watch", "--interval", "1"]);
+    wait_until("the missed commit is tested", || {
+        let list = project.stdout(&["list"]);
+        list.matches("passed").count() == 2
+    });
+    assert!(project.stdout(&["log", "main"]).contains("two"));
+    assert!(project.stdout(&["log", "main~1"]).contains("one"));
+}
+
+#[test]
+fn second_process_is_refused() {
+    let project = project("", HANGING_STEP);
+    let mut running = project.spawn(&["run"]);
+    wait_for_step(&project);
+    let second = project.run(&["run"]);
+    assert_eq!(second.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&second.stderr).contains("another mini-ci"));
+    assert_eq!(containers(&project), 1, "the first run keeps its container");
+    running.signal("INT");
+    running.exit_code();
+}
+
+#[test]
+fn unusable_docker_is_reported() {
+    let project = project("", "true");
+    fs::write(project.docker_dir().join("broken"), "").unwrap();
+    let output = project.run(&["run"]);
+    assert_eq!(output.status.code(), Some(2));
+    let message = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(message.contains("docker is not usable") && message.contains("cannot connect"), "{message}");
+}
+
+#[test]
+fn bad_input_is_refused_before_docker_is_used() {
+    let project = project("[limits]\ncpus = 0.0", "true");
+    for arguments in [&["run"][..], &["watch"], &["log", "nothing"], &["watch", "--interval", "0"]] {
+        assert_eq!(project.run(arguments).status.code(), Some(2), "{arguments:?}");
+    }
+    assert!(!project.docker_dir().join("calls").exists());
+}
