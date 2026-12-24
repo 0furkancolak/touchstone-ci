@@ -110,3 +110,35 @@ fn log_drops_output_beyond_the_limit() {
         "1234\n[touchstone-ci] log limit reached, the rest of the output is not kept\n[touchstone-ci] end\n"
     );
 }
+
+/// Writes the pieces of output to a log with room for 8 bytes, followed by a note.
+fn log_with_note(output: &[&str]) -> String {
+    let fixture = Fixture::with_steps(&["pass"]);
+    let path = fixture.store.root().join("log.txt");
+    let mut log = RunLog::create(&path, 8).unwrap();
+    for piece in output {
+        log.write_all(piece.as_bytes()).unwrap();
+    }
+    log.note("end").unwrap();
+    fs::read_to_string(path).unwrap()
+}
+
+#[test]
+fn notes_start_on_their_own_line() {
+    assert_eq!(log_with_note(&["1/3\n", "3/3"]), "1/3\n3/3\n[touchstone-ci] end\n");
+}
+
+#[test]
+fn notes_add_no_empty_lines() {
+    assert_eq!(log_with_note(&[]), "[touchstone-ci] end\n");
+    assert_eq!(log_with_note(&["3/3", "\n"]), "3/3\n[touchstone-ci] end\n");
+}
+
+#[test]
+fn full_log_ends_its_last_line_once() {
+    let limit_note = "[touchstone-ci] log limit reached, the rest of the output is not kept\n";
+    for (output, kept) in [("1234567\nmore", "1234567\n"), ("12345678more", "12345678\n")] {
+        assert_eq!(log_with_note(&[output]), format!("{kept}{limit_note}[touchstone-ci] end\n"));
+    }
+    assert_eq!(log_with_note(&["12345678"]), "12345678\n[touchstone-ci] end\n");
+}
