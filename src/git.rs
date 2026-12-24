@@ -112,19 +112,18 @@ impl Repository {
 
     /// Commits reachable from `tip` but not from `seen`, oldest first.
     pub fn new_commits(&self, seen: &CommitId, tip: &CommitId) -> Result<Vec<CommitId>> {
-        if self.find_commit(seen.as_str())?.is_none() {
-            // History was rewritten and the old commit is already gone: only the tip is surely new.
-            return Ok(vec![tip.clone()]);
-        }
         let mut command = git(&self.path);
         command.args(["rev-list", "--topo-order", "--reverse", tip.as_str(), "--not", seen.as_str()]);
         query(command)?.lines().map(parse_commit).collect()
     }
 
+    /// Old commits can hold any encoding, so bytes that are not UTF-8 are replaced.
     pub fn subject(&self, commit: &CommitId) -> Result<String> {
         let mut command = git(&self.path);
-        command.args(["log", "--max-count=1", "--no-show-signature", "--format=%s", commit.as_str()]);
-        Ok(query(command)?.trim().to_owned())
+        command.args(["log", "--max-count=1", "--no-show-signature", "--encoding=UTF-8", "--format=%s"]);
+        command.arg(commit.as_str());
+        let subject = process::run_captured(command, &query_supervision(&StopFlag::never()))?;
+        Ok(String::from_utf8_lossy(&subject).trim().to_owned())
     }
 
     /// Writes the files of `commit` to the new directory `target`, using `index` as a scratch index.

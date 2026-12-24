@@ -7,7 +7,7 @@ use crate::git::{CommitId, Repository};
 use crate::pipeline::Pipeline;
 use crate::report;
 use crate::stop::StopFlag;
-use crate::store::{Status, Store, StoreLock, unix_now};
+use crate::store::{Status, Store, StoreLock, unix_now_ms};
 use crate::watch::Watcher;
 use anyhow::{Context, Result};
 use std::fs;
@@ -101,7 +101,7 @@ fn list(store: &Store, limit: usize) -> Result<ExitCode> {
         }
     }
     records.truncate(limit);
-    report::print(&report::run_list(&records, unix_now()))?;
+    report::print(&report::run_list(&records, unix_now_ms()))?;
     Ok(ExitCode::SUCCESS)
 }
 

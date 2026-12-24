@@ -9,8 +9,8 @@ fn begin(fixture: &Fixture, id: char) -> RunRecord {
     fixture.store.begin_run(&commit, "subject".to_owned(), LOG_BYTES).unwrap().0
 }
 
-fn finish(fixture: &Fixture, id: char, status: Status, started_at_unix: u64) -> CommitId {
-    let record = RunRecord { status, started_at_unix, ..begin(fixture, id) };
+fn finish(fixture: &Fixture, id: char, status: Status, started_at_unix_ms: u64) -> CommitId {
+    let record = RunRecord { status, started_at_unix_ms, ..begin(fixture, id) };
     fixture.store.save(&record).unwrap();
     record.commit
 }
@@ -26,6 +26,18 @@ fn runs_are_listed_newest_first() {
     let newer = finish(&fixture, 'b', Status::Failed, 200);
     let commits: Vec<_> = readable_runs(&fixture).into_iter().map(|run| run.commit).collect();
     assert_eq!(commits, [newer, older]);
+}
+
+#[test]
+fn runs_of_the_same_second_keep_their_order() {
+    let fixture = Fixture::with_steps(&["pass"]);
+    let mut started = Vec::new();
+    for id in ['b', 'c', 'a'] {
+        started.insert(0, begin(&fixture, id).commit);
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    let listed: Vec<_> = readable_runs(&fixture).into_iter().map(|run| run.commit).collect();
+    assert_eq!(listed, started);
 }
 
 #[test]

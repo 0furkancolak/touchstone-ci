@@ -120,6 +120,44 @@ fn watch_tests_new_commits_and_resumes() {
 }
 
 #[test]
+fn watch_survives_unreadable_and_deleted_commits() {
+    // The step of the commit "one" deletes the commit that waits behind it.
+    let delete_next = "git update-ref refs/heads/main main~1 && git reflog expire --expire=now --all \
+                       && git prune --expire=now";
+    let step = format!("[ \"$(cat number)\" != one ] || (cd ../../../.. && {delete_next})");
+    let project = project("", &step);
+    let mut watching = project.spawn(&["watch", "--interval", "1"]);
+    let last_seen = project.repository.path().join(".git/touchstone-ci/last-seen.toml");
+    wait_until("the branch position is saved", || last_seen.exists());
+
+    project.repository.write("number", "zero");
+    project.repository.commit("zero");
+    project.repository.commit_raw_subject(b"caf\xe9");
+    wait_until("the unreadable subject is tested", || project.newest_run().contains("caf\u{fffd}"));
+
+    // Both commits have to arrive together, so they are prepared on another branch.
+    project.repository.git(&["checkout", "--quiet", "-b", "draft"]);
+    project.repository.write("number", "one");
+    project.repository.commit("one");
+    let deleted = project.repository.commit("deleted");
+    project.repository.git(&["checkout", "--quiet", "main"]);
+    project.repository.git(&["branch", "--delete", "--force", "draft"]);
+    project.repository.git(&["update-ref", "refs/heads/main", &deleted]);
+    wait_until("the deleted commits are reported", || {
+        let messages = project.spawned_stderr();
+        messages.contains("was deleted before its test") && messages.contains("only the tip of `main`")
+    });
+
+    project.repository.write("number", "two");
+    project.repository.commit("two");
+    wait_until("the next commit is tested", || {
+        project.newest_run().contains("passed") && project.newest_run().contains("two")
+    });
+    watching.signal("INT");
+    assert_eq!(watching.exit_code(), Some(0));
+}
+
+#[test]
 fn second_process_is_refused() {
     let project = project("", HANGING_STEP);
     let mut running = project.spawn(&["run"]);

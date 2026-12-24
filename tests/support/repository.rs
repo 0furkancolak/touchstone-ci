@@ -39,6 +39,19 @@ impl TestRepository {
         self.git(&["rev-parse", "HEAD"])
     }
 
+    /// Adds a commit to `main` whose subject is stored byte for byte.
+    pub fn commit_raw_subject(&self, subject: &[u8]) -> String {
+        let (tree, parent) = (self.git(&["rev-parse", "main^{tree}"]), self.git(&["rev-parse", "main"]));
+        let person = "Test <test@example.invalid> 1700000000 +0000";
+        let mut object =
+            format!("tree {tree}\nparent {parent}\nauthor {person}\ncommitter {person}\n\n").into_bytes();
+        object.extend_from_slice(subject);
+        fs::write(self.path.join(".git/raw-commit"), object).unwrap();
+        let commit = self.git(&["hash-object", "-t", "commit", "-w", ".git/raw-commit"]);
+        self.git(&["update-ref", "refs/heads/main", &commit]);
+        commit
+    }
+
     pub fn git(&self, arguments: &[&str]) -> String {
         let output = Command::new("git")
             .current_dir(&self.path)

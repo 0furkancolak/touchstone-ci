@@ -44,10 +44,22 @@ fn rewritten_history_gives_only_the_replacement() {
     files.git(&["commit", "--quiet", "--amend", "--allow-empty", "--message", "final"]);
     let amended = commit_id(&files.git(&["rev-parse", "HEAD"]));
     let repository = open(&files);
-    assert_eq!(repository.new_commits(&seen, &amended).unwrap(), std::slice::from_ref(&amended));
+    assert_eq!(repository.new_commits(&seen, &amended).unwrap(), [amended]);
+}
 
-    let collected = commit_id(&"1".repeat(40));
-    assert_eq!(repository.new_commits(&collected, &amended).unwrap(), [amended]);
+#[test]
+fn subject_that_is_not_utf8_is_still_readable() {
+    let files = TestRepository::new();
+    let commit = commit_id(&files.commit_raw_subject(b"caf\xe9"));
+    assert_eq!(open(&files).subject(&commit).unwrap(), "caf\u{fffd}");
+}
+
+#[test]
+fn subject_ignores_the_configured_output_encoding() {
+    let files = TestRepository::new();
+    files.git(&["config", "i18n.logOutputEncoding", "ISO-8859-9"]);
+    let commit = commit_id(&files.commit("Yazım yanlışı düzeltildi"));
+    assert_eq!(open(&files).subject(&commit).unwrap(), "Yazım yanlışı düzeltildi");
 }
 
 #[test]

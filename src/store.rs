@@ -20,7 +20,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const DIRECTORY: &str = "touchstone-ci";
 const MIN_PREFIX_LENGTH: usize = 4;
@@ -49,7 +49,7 @@ pub struct RunRecord {
     pub commit: CommitId,
     pub subject: String,
     pub status: Status,
-    pub started_at_unix: u64,
+    pub started_at_unix_ms: u64,
     pub duration_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -72,7 +72,7 @@ impl RunRecord {
             commit: commit.clone(),
             subject,
             status: Status::Running,
-            started_at_unix: unix_now(),
+            started_at_unix_ms: unix_now_ms(),
             duration_ms: 0,
             error: None,
             steps: Vec::new(),
@@ -80,9 +80,13 @@ impl RunRecord {
     }
 }
 
-pub fn unix_now() -> u64 {
+pub fn unix_now_ms() -> u64 {
     // A clock before 1970 only makes the displayed age wrong.
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs())
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, milliseconds)
+}
+
+pub fn milliseconds(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 pub struct Store {
@@ -151,7 +155,7 @@ impl Store {
         let mut runs: Vec<_> =
             self.tested_commits()?.iter().map(|commit| read_toml(&self.result_path(commit))).collect();
         runs.sort_by_key(|run: &Result<RunRecord>| {
-            std::cmp::Reverse(run.as_ref().map_or(0, |record| record.started_at_unix))
+            std::cmp::Reverse(run.as_ref().map_or(0, |record| record.started_at_unix_ms))
         });
         Ok(runs)
     }

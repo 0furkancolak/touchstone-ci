@@ -5,9 +5,9 @@ use crate::container::{ContainerId, ContainerRunner, StepEnding};
 use crate::git::{CommitId, Repository};
 use crate::report;
 use crate::stop::StopFlag;
-use crate::store::{RunLog, RunRecord, Status, StepRecord, Store};
+use crate::store::{RunLog, RunRecord, Status, StepRecord, Store, milliseconds};
 use anyhow::Result;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 const MAX_SUBJECT_CHARS: usize = 200;
 
@@ -92,10 +92,6 @@ impl<R: ContainerRunner> Pipeline<'_, R> {
         report::say(&format!("  {}", report::step_finished(&result)));
         Ok(result)
     }
-}
-
-fn milliseconds(duration: Duration) -> u64 {
-    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
 #[cfg(test)]

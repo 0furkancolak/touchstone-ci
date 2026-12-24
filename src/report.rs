@@ -52,7 +52,7 @@ pub fn step_finished(step: &StepRecord) -> String {
     }
 }
 
-pub fn run_list(records: &[RunRecord], now_unix: u64) -> String {
+pub fn run_list(records: &[RunRecord], now_unix_ms: u64) -> String {
     if records.is_empty() {
         return "no runs yet\n".to_owned();
     }
@@ -63,7 +63,7 @@ pub fn run_list(records: &[RunRecord], now_unix: u64) -> String {
             record.commit.short(),
             status_name(record.status),
             duration(record.duration_ms),
-            age(now_unix.saturating_sub(record.started_at_unix)),
+            age(now_unix_ms.saturating_sub(record.started_at_unix_ms) / 1000),
             record.subject,
             stopped_at(record),
         );

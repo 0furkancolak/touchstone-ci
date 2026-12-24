@@ -125,6 +125,7 @@ cargo test -- --ignored     # gerçek Docker ile
 - Docker bir adımın ortasında çökerse sonuç, hata yerine başarısız test gibi görünebilir. Nedeni logda yazar.
 - Docker sorunu yüzünden `error` alan commit kendiliğinden yeniden denenmez, `touchstone-ci run <commit>` ile denenebilir.
 - Commit'ler tek tek test edilir, paralel çalışma yoktur. Bir depoda aynı anda tek bir `watch` veya `run` çalışabilir.
+- Git geçmişi yeniden yazılır ve son görülen commit `git gc` ile silinirse aradaki commit'ler bulunamaz. Bu durumda uyarı yazılır ve yalnızca dalın ucu test edilir. Sırada beklerken silinen commit de uyarıyla atlanır.
 - Dala birleştirilen (merge) bir dalın commit'leri de tek tek test edilir.
 - Eski sonuçlar kendiliğinden silinmez. `.git/touchstone-ci/runs` altındaki dizinleri elle silebilirsiniz.
 - `log` ve `list`, terminali bozabilecek kontrol karakterlerini `�` olarak gösterir, bu yüzden renkler görünmez. Ham log dosyada durur.

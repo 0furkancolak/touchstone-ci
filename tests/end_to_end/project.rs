@@ -1,7 +1,7 @@
 //! A repository with a step file, and the touchstone-ci program to run on it.
 
 use crate::repository::TestRepository;
-use std::fs;
+use std::fs::{self, File};
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
@@ -64,7 +64,17 @@ impl Project {
     }
 
     pub fn spawn(&self, arguments: &[&str]) -> Background {
-        Background(self.command(arguments).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap())
+        let stderr = File::create(self.stderr_path()).unwrap();
+        Background(self.command(arguments).stdout(Stdio::null()).stderr(stderr).spawn().unwrap())
+    }
+
+    /// What the last spawned program wrote to stderr so far.
+    pub fn spawned_stderr(&self) -> String {
+        fs::read_to_string(self.stderr_path()).unwrap()
+    }
+
+    fn stderr_path(&self) -> PathBuf {
+        self.repository.path().join(".git/spawned-stderr")
     }
 
     /// The result of the newest run, as `list` shows it.
