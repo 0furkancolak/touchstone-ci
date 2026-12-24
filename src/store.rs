@@ -1,4 +1,4 @@
-//! Keeps results, logs and the last seen commit under `.git/mini-ci`.
+//! Keeps results, logs and the last seen commit under `.git/touchstone-ci`.
 //!
 //! ```text
 //! lock                    held while a process tests commits
@@ -22,7 +22,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const DIRECTORY: &str = "mini-ci";
+const DIRECTORY: &str = "touchstone-ci";
 const MIN_PREFIX_LENGTH: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,7 +89,7 @@ pub struct Store {
     root: PathBuf,
 }
 
-/// Proof that no other mini-ci is testing commits of the same repository.
+/// Proof that no other touchstone-ci is testing commits of the same repository.
 pub struct StoreLock {
     _file: File,
 }
@@ -109,7 +109,9 @@ impl Store {
         let file = File::create(self.root.join("lock"))?;
         match file.try_lock() {
             Ok(()) => Ok(StoreLock { _file: file }),
-            Err(TryLockError::WouldBlock) => bail!("another mini-ci is already testing this repository"),
+            Err(TryLockError::WouldBlock) => {
+                bail!("another touchstone-ci is already testing this repository")
+            }
             Err(TryLockError::Error(error)) => Err(error).context("cannot lock the state directory"),
         }
     }

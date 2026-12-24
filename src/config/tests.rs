@@ -66,6 +66,6 @@ fn does_not_read_endless_files() {
 
 #[test]
 fn names_the_missing_file() {
-    let error = Config::load(Path::new("/nonexistent/mini-ci.toml")).unwrap_err();
-    assert!(error.to_string().contains("/nonexistent/mini-ci.toml"));
+    let error = Config::load(Path::new("/nonexistent/touchstone-ci.toml")).unwrap_err();
+    assert!(error.to_string().contains("/nonexistent/touchstone-ci.toml"));
 }

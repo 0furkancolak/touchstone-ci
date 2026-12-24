@@ -42,13 +42,13 @@ pub enum Action {
         #[arg(default_value = "HEAD")]
         commit: String,
     },
-    /// Remove containers left behind by a killed mini-ci
+    /// Remove containers left behind by a killed touchstone-ci
     Clean,
 }
 
 #[derive(Args)]
 pub struct ConfigArgument {
-    /// Step file [default: mini-ci.toml in the repository path]
+    /// Step file [default: touchstone-ci.toml in the repository path]
     #[arg(long)]
     pub config: Option<PathBuf>,
 }

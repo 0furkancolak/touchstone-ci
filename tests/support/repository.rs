@@ -14,7 +14,8 @@ pub struct TestRepository {
 impl TestRepository {
     /// Has the branch `main` with one commit.
     pub fn new() -> Self {
-        let name = format!("mini-ci-test-{}-{}", std::process::id(), NEXT_ID.fetch_add(1, Ordering::Relaxed));
+        let name =
+            format!("touchstone-ci-test-{}-{}", std::process::id(), NEXT_ID.fetch_add(1, Ordering::Relaxed));
         let path = std::env::temp_dir().join(name);
         fs::create_dir(&path).unwrap();
         let repository = Self { path };

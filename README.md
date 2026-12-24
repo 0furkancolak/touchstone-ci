@@ -1,4 +1,4 @@
-# mini-ci
+# touchstone-ci
 
 Yerel bir git dalını izler, gelen her commit'i ağsız ve sınırlı bir Docker konteynerinde test eder, commit başına log ve sonuç saklar.
 
@@ -12,7 +12,7 @@ Gerekenler: Rust 1.89 veya üstü, git 2.31 veya üstü, `docker` komutu ve çal
 cargo install --locked --path .
 ```
 
-Test edilecek depoya bir `mini-ci.toml` koyabilirsiniz:
+Test edilecek depoya bir `touchstone-ci.toml` koyabilirsiniz:
 
 ```toml
 image = "alpine:3.20"
@@ -29,34 +29,34 @@ run = "sh ./test.sh"
 Ardından o dizinde izlemeyi başlatabilirsiniz:
 
 ```console
-$ mini-ci watch
+$ touchstone-ci watch
 watching branch main, Ctrl-C stops
 db45b5e530 failing
   lint: passed in 0.0s
   test: failed in 0.0s (exit code 3)
 result: failed in 0.5s
 
-$ mini-ci list
+$ touchstone-ci list
 COMMIT      RESULT           TIME       AGE  SUBJECT
 db45b5e530  failed           0.5s       28s  failing [step: test]
 705e176188  passed           0.9s       32s  good
 
-$ mini-ci log db45b5e530
-[mini-ci] step: lint
-[mini-ci] lint: passed in 0.0s
-[mini-ci] step: test
+$ touchstone-ci log db45b5e530
+[touchstone-ci] step: lint
+[touchstone-ci] lint: passed in 0.0s
+[touchstone-ci] step: test
 bad
-[mini-ci] test: failed in 0.0s (exit code 3)
-[mini-ci] result: failed in 0.5s
+[touchstone-ci] test: failed in 0.0s (exit code 3)
+[touchstone-ci] result: failed in 0.5s
 ```
 
 | Komut | Ne yapar |
 | --- | --- |
-| `mini-ci watch [--branch DAL] [--interval SANİYE]` | Yeni commit'leri bekler ve sırayla test eder. Dal verilmezse o an seçili olan dal izlenir. |
-| `mini-ci run [COMMIT]` | Tek bir commit'i hemen test eder, varsayılan `HEAD`. |
-| `mini-ci list [--limit SAYI]` | Geçmiş sonuçları yeniden eskiye listeler. |
-| `mini-ci log [COMMIT]` | Bir commit'in logunu yazar. Kısa kimlik, dal adı veya `HEAD~1` verilebilir. |
-| `mini-ci clean` | Zorla kapatılmış bir mini-ci'dan kalan konteynerleri siler. |
+| `touchstone-ci watch [--branch DAL] [--interval SANİYE]` | Yeni commit'leri bekler ve sırayla test eder. Dal verilmezse o an seçili olan dal izlenir. |
+| `touchstone-ci run [COMMIT]` | Tek bir commit'i hemen test eder, varsayılan `HEAD`. |
+| `touchstone-ci list [--limit SAYI]` | Geçmiş sonuçları yeniden eskiye listeler. |
+| `touchstone-ci log [COMMIT]` | Bir commit'in logunu yazar. Kısa kimlik, dal adı veya `HEAD~1` verilebilir. |
+| `touchstone-ci clean` | Zorla kapatılmış bir touchstone-ci'dan kalan konteynerleri siler. |
 
 Bütün komutlar `--repo YOL` seçeneğini, `watch` ve `run` ayrıca `--config DOSYA` seçeneğini kabul eder.
 
@@ -82,16 +82,16 @@ Bilinmeyen alanlar ve aralık dışındaki değerler hata verir.
 ## Nasıl çalışır
 
 1. `watch`, dalın ucuna 2 saniyede bir bakar. İlk çalıştırmada yalnızca konumu kaydeder, eski commit'leri test etmez. Sonraki çalıştırmalarda kaldığı yerden devam eder, yani kapalıyken gelen commit'ler de test edilir.
-2. Commit, geçici bir index ile `.git/mini-ci/work` altında yeni bir dizine çıkarılır.
+2. Commit, geçici bir index ile `.git/touchstone-ci/work` altında yeni bir dizine çıkarılır.
 3. İmaj yerelde yoksa `docker pull` ile indirilir. Konteyner ağsız, yetkisiz (`--cap-drop ALL`, `no-new-privileges`) ve bellek, işlemci, süreç sayısı sınırlarıyla oluşturulur. Dosyalar `/workspace` içine kopyalanır, bilgisayarınızdan hiçbir dizin bağlanmaz.
 4. Adımlar aynı konteynerde sırayla `sh -c` ile çalışır. İlk başarısız adımda durulur.
 5. Konteyner ve geçici dizin her durumda silinir: başarı, hata, zaman aşımı, Ctrl-C.
 
-Konteynerler, deponun yolunu taşıyan `mini-ci.owner` etiketiyle işaretlenir ve yalnızca bu etiketi taşıyanlar silinir. mini-ci zorla kapatılırsa (`kill -9`) kalan konteyneri bir sonraki `watch`, `run` veya `clean` temizler. Bunların hiçbiri çalıştırılmazsa, başlamış konteyner adım sürelerinin toplamı artı 5 dakika sonunda kendiliğinden kapanır ve silinir.
+Konteynerler, deponun yolunu taşıyan `touchstone-ci.owner` etiketiyle işaretlenir ve yalnızca bu etiketi taşıyanlar silinir. touchstone-ci zorla kapatılırsa (`kill -9`) kalan konteyneri bir sonraki `watch`, `run` veya `clean` temizler. Bunların hiçbiri çalıştırılmazsa, başlamış konteyner adım sürelerinin toplamı artı 5 dakika sonunda kendiliğinden kapanır ve silinir.
 
-Sonuçlar `.git/mini-ci/runs/<commit>/` altında `result.toml` ve `log.txt` olarak durur. Aynı commit yeniden test edilirse eski sonucun yerini yenisi alır.
+Sonuçlar `.git/touchstone-ci/runs/<commit>/` altında `result.toml` ve `log.txt` olarak durur. Aynı commit yeniden test edilirse eski sonucun yerini yenisi alır.
 
-`mini-ci.toml` test edilen commit'ten değil, çalışma dizininden ve yalnızca başlangıçta okunur. Böylece bir commit kendi sınırlarını gevşetemez. Dosyayı değiştirdikten sonra `watch` komutunu yeniden başlatmanız gerekir.
+`touchstone-ci.toml` test edilen commit'ten değil, çalışma dizininden ve yalnızca başlangıçta okunur. Böylece bir commit kendi sınırlarını gevşetemez. Dosyayı değiştirdikten sonra `watch` komutunu yeniden başlatmanız gerekir.
 
 ### Kod düzeni
 
@@ -123,8 +123,8 @@ cargo test -- --ignored     # gerçek Docker ile
 - Adımlar konteynerin içinde yetkisiz root olarak çalışır. `apt-get` gibi yetki isteyen veya root ile çalışmayı reddeden araçlar sorun çıkarabilir.
 - İmajda `sh` ve `sleep` bulunmalıdır. Konteynerde `.git` dizini ve alt modüller yoktur.
 - Docker bir adımın ortasında çökerse sonuç, hata yerine başarısız test gibi görünebilir. Nedeni logda yazar.
-- Docker sorunu yüzünden `error` alan commit kendiliğinden yeniden denenmez, `mini-ci run <commit>` ile denenebilir.
+- Docker sorunu yüzünden `error` alan commit kendiliğinden yeniden denenmez, `touchstone-ci run <commit>` ile denenebilir.
 - Commit'ler tek tek test edilir, paralel çalışma yoktur. Bir depoda aynı anda tek bir `watch` veya `run` çalışabilir.
 - Dala birleştirilen (merge) bir dalın commit'leri de tek tek test edilir.
-- Eski sonuçlar kendiliğinden silinmez. `.git/mini-ci/runs` altındaki dizinleri elle silebilirsiniz.
+- Eski sonuçlar kendiliğinden silinmez. `.git/touchstone-ci/runs` altındaki dizinleri elle silebilirsiniz.
 - `log` ve `list`, terminali bozabilecek kontrol karakterlerini `�` olarak gösterir, bu yüzden renkler görünmez. Ham log dosyada durur.

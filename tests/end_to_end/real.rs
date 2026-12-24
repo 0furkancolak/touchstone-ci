@@ -21,8 +21,8 @@ fn docker(arguments: &[&str]) -> String {
 }
 
 fn containers(project: &Project) -> usize {
-    let state = project.repository.path().canonicalize().unwrap().join(".git/mini-ci");
-    let filter = format!("label=mini-ci.owner={}", state.display());
+    let state = project.repository.path().canonicalize().unwrap().join(".git/touchstone-ci");
+    let filter = format!("label=touchstone-ci.owner={}", state.display());
     docker(&["ps", "--all", "--quiet", "--filter", &filter]).lines().count()
 }
 
@@ -62,8 +62,16 @@ fn process_limit_stops_a_fork_bomb() {
 #[test]
 #[ignore = "needs docker"]
 fn timeout_and_ctrl_c_remove_only_our_container() {
-    let other =
-        docker(&["run", "--detach", "--rm", "--label", "mini-ci.owner=/other", "alpine:3.20", "sleep", "60"]);
+    let other = docker(&[
+        "run",
+        "--detach",
+        "--rm",
+        "--label",
+        "touchstone-ci.owner=/other",
+        "alpine:3.20",
+        "sleep",
+        "60",
+    ]);
     let project = project("echo ready; sleep 60");
     assert_eq!(project.run(&["run"]).status.code(), Some(1));
     assert!(project.newest_run().contains("timed out"));

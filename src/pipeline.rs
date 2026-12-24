@@ -33,7 +33,9 @@ impl<R: ContainerRunner> Pipeline<'_, R> {
         record.duration_ms = milliseconds(started.elapsed());
         self.set_status(&mut record, outcome);
         if let Err(error) = cleanup {
-            report::warn(&format!("containers may be left behind, `mini-ci clean` removes them: {error:#}"));
+            report::warn(&format!(
+                "containers may be left behind, `touchstone-ci clean` removes them: {error:#}"
+            ));
         }
         log.note(&report::run_finished(&record))?;
         self.store.save(&record)?;

@@ -1,4 +1,4 @@
-//! A repository with a step file, and the mini-ci program to run on it.
+//! A repository with a step file, and the touchstone-ci program to run on it.
 
 use crate::repository::TestRepository;
 use std::fs;
@@ -25,7 +25,7 @@ impl Project {
     pub fn new(engine: Engine, settings: &str, step: &str) -> Self {
         let repository = TestRepository::new();
         repository.write(
-            "mini-ci.toml",
+            "touchstone-ci.toml",
             &format!(
                 "{settings}\n[[steps]]\nname = 'first'\nrun = '''{step}'''\n\
                  [[steps]]\nname = 'second'\nrun = 'echo second step'\n"
@@ -45,7 +45,7 @@ impl Project {
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_mini-ci"));
+        let mut command = Command::new(env!("CARGO_BIN_EXE_touchstone-ci"));
         command.current_dir(self.repository.path()).args(arguments);
         if let Engine::Fake = self.engine {
             let path = std::env::var("PATH").unwrap();
@@ -73,7 +73,7 @@ impl Project {
     }
 }
 
-/// A mini-ci that is killed if a test fails before it ends.
+/// A touchstone-ci that is killed if a test fails before it ends.
 pub struct Background(Child);
 
 impl Background {
@@ -83,7 +83,7 @@ impl Background {
     }
 
     pub fn exit_code(&mut self) -> Option<i32> {
-        wait_until("mini-ci ends", || self.0.try_wait().unwrap().is_some());
+        wait_until("touchstone-ci ends", || self.0.try_wait().unwrap().is_some());
         self.0.wait().unwrap().code()
     }
 }

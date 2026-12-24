@@ -8,7 +8,7 @@ use std::ops::RangeInclusive;
 use std::path::Path;
 use std::time::Duration;
 
-pub const FILE_NAME: &str = "mini-ci.toml";
+pub const FILE_NAME: &str = "touchstone-ci.toml";
 
 const MAX_FILE_BYTES: u64 = 64 * 1024;
 const MAX_STEPS: usize = 100;

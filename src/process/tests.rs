@@ -72,6 +72,6 @@ fn captured_output_is_bounded() {
 #[test]
 fn missing_program_is_an_error() {
     let supervision = Supervision { timeout: LONG, stop: &StopFlag::never() };
-    let error = run_captured(Command::new("mini-ci-no-such-program"), &supervision).unwrap_err();
-    assert!(error.to_string().contains("mini-ci-no-such-program"));
+    let error = run_captured(Command::new("touchstone-ci-no-such-program"), &supervision).unwrap_err();
+    assert!(error.to_string().contains("touchstone-ci-no-such-program"));
 }

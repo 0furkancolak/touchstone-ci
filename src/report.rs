@@ -18,7 +18,7 @@ pub fn warn(line: &str) {
     let _ = writeln!(io::stderr(), "warning: {}", printable(line));
 }
 
-/// Prints a whole answer. `mini-ci log | head` closing the pipe early is not an error.
+/// Prints a whole answer. `touchstone-ci log | head` closing the pipe early is not an error.
 pub fn print(text: &str) -> Result<()> {
     match io::stdout().write_all(printable(text).as_bytes()) {
         Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(error.into()),

@@ -12,7 +12,7 @@ use std::process::{Command, ExitStatus};
 use std::thread;
 use std::time::Duration;
 
-const OWNER_LABEL: &str = "mini-ci.owner";
+const OWNER_LABEL: &str = "touchstone-ci.owner";
 const WORKSPACE: &str = "/workspace";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
@@ -153,7 +153,7 @@ fn create_command(config: &Config, owner_label: &str) -> Command {
     // `docker cp` gives the files to root, and without capabilities only root can then write to them.
     command.args(["--user", "0:0", "--workdir", WORKSPACE, "--env", "CI=true"]);
     // The container only waits for `docker exec`. Its end is limited, so that it goes away
-    // by itself even if mini-ci is killed and never started again.
+    // by itself even if touchstone-ci is killed and never started again.
     command.args(["--entrypoint", "sleep", &config.image, &lifetime_seconds(config).to_string()]);
     command
 }

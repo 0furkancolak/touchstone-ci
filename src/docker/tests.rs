@@ -2,7 +2,7 @@ use super::*;
 
 fn arguments(config: &str) -> String {
     let config = Config::parse(&format!("{config}\n[[steps]]\nname = 'a'\nrun = 'b'")).unwrap();
-    let command = create_command(&config, "mini-ci.owner=/repo");
+    let command = create_command(&config, "touchstone-ci.owner=/repo");
     command.get_args().map(|argument| argument.to_str().unwrap()).collect::<Vec<_>>().join(" ")
 }
 
@@ -12,7 +12,7 @@ fn container_is_isolated_and_limited() {
         "image = 'rust:1'\n[limits]\nmemory_mb = 64\ncpus = 0.5\nprocesses = 32\nstep_seconds = 10",
     );
     for expected in [
-        "--label mini-ci.owner=/repo",
+        "--label touchstone-ci.owner=/repo",
         "--network none",
         "--memory 64m --memory-swap 64m",
         "--cpus 0.5",

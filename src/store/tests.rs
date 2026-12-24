@@ -59,7 +59,7 @@ fn recover_marks_abandoned_runs_and_removes_files() {
 #[test]
 fn only_one_process_gets_the_lock() {
     let fixture = Fixture::with_steps(&["pass"]);
-    assert!(fixture.store.lock().is_err_and(|error| error.to_string().contains("another mini-ci")));
+    assert!(fixture.store.lock().is_err_and(|error| error.to_string().contains("another touchstone-ci")));
 }
 
 #[test]
@@ -95,6 +95,6 @@ fn log_drops_output_beyond_the_limit() {
     let text = fs::read_to_string(path).unwrap();
     assert_eq!(
         text,
-        "1234\n[mini-ci] log limit reached, the rest of the output is not kept\n[mini-ci] end\n"
+        "1234\n[touchstone-ci] log limit reached, the rest of the output is not kept\n[touchstone-ci] end\n"
     );
 }

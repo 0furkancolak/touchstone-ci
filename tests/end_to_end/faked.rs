@@ -33,7 +33,7 @@ fn assert_process_group_is_gone(leader: &str) {
 
 #[test]
 fn passing_commit_is_logged_and_listed() {
-    let project = project("", "test -f mini-ci.toml && echo first step");
+    let project = project("", "test -f touchstone-ci.toml && echo first step");
     let output = project.run(&["run"]);
     assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
     let log = project.stdout(&["log"]);
@@ -48,7 +48,7 @@ fn failed_step_ends_the_run() {
     let project = project("", "echo broken >&2; exit 3");
     assert_eq!(project.run(&["run"]).status.code(), Some(1));
     let log = project.stdout(&["log", "main"]);
-    assert!(log.contains("broken\n[mini-ci] first: failed"), "{log}");
+    assert!(log.contains("broken\n[touchstone-ci] first: failed"), "{log}");
     assert!(log.contains("exit code 3") && !log.contains("second step"), "{log}");
     assert_eq!(containers(&project), 0);
 }
@@ -99,7 +99,7 @@ fn next_start_cleans_up_after_a_killed_process() {
 fn watch_tests_new_commits_and_resumes() {
     let project = project("", "cat number");
     let mut watching = project.spawn(&["watch", "--interval", "1"]);
-    let last_seen = project.repository.path().join(".git/mini-ci/last-seen.toml");
+    let last_seen = project.repository.path().join(".git/touchstone-ci/last-seen.toml");
     wait_until("the branch position is saved", || last_seen.exists());
 
     project.repository.write("number", "one");
@@ -126,7 +126,7 @@ fn second_process_is_refused() {
     wait_for_step(&project);
     let second = project.run(&["run"]);
     assert_eq!(second.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&second.stderr).contains("another mini-ci"));
+    assert!(String::from_utf8_lossy(&second.stderr).contains("another touchstone-ci"));
     assert_eq!(containers(&project), 1, "the first run keeps its container");
     running.signal("INT");
     running.exit_code();

@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{self, Write};
 use std::path::Path;
 
-/// The log of one run. Step output beyond the limit is thrown away, mini-ci's own notes are kept.
+/// The log of one run. Step output beyond the limit is thrown away, touchstone-ci's own notes are kept.
 pub struct RunLog {
     file: File,
     remaining: u64,
@@ -17,7 +17,7 @@ impl RunLog {
     }
 
     pub fn note(&mut self, text: &str) -> io::Result<()> {
-        writeln!(self.file, "[mini-ci] {text}")
+        writeln!(self.file, "[touchstone-ci] {text}")
     }
 
     fn mark_truncated(&mut self) -> io::Result<()> {
