@@ -6,6 +6,8 @@ use crate::cli::{Action, Arguments, WatchArguments};
 use crate::config::{self, Config};
 use crate::docker::{Docker, DockerRunner};
 use crate::git::Repository;
+use crate::local::LocalSettings;
+use crate::notify::Notifier;
 use crate::pipeline::Pipeline;
 use crate::report;
 use crate::stop::StopFlag;
@@ -65,12 +67,13 @@ fn watch(
     let backlog = if arguments.latest_only { Backlog::TestNewest } else { Backlog::TestAll };
     let retry =
         RetryPolicy { retries: arguments.retries, first_wait: Duration::from_secs(arguments.retry_wait) };
+    let local = LocalSettings::load(store)?;
     let stop = StopFlag::from_signals()?;
-    let (runner, _lock) = prepare(store, config, &stop)?;
+    let (runner, _lock) = prepare(store, config, &local, &stop)?;
     report::say(&format!("watching {}, Ctrl-C stops", branches.join(", ")));
     let output = StepOutput::LogOnly;
     let pipeline = Pipeline { repository, store, config, runner: &runner, stop: &stop, output };
-    let tester = Tester { pipeline, retry };
+    let tester = Tester { pipeline, retry, notifier: notifier(store, &local, &stop) };
     Watcher { tester, branches, backlog }.run(Duration::from_secs(arguments.interval))?;
     report::say("stopped");
     Ok(ExitCode::SUCCESS)
@@ -97,10 +100,12 @@ fn run(
 ) -> Result<ExitCode> {
     let commit =
         repository.find_commit(revision)?.with_context(|| format!("`{revision}` is not a commit"))?;
+    let local = LocalSettings::load(store)?;
     let stop = StopFlag::from_signals()?;
-    let (runner, _lock) = prepare(store, config, &stop)?;
+    let (runner, _lock) = prepare(store, config, &local, &stop)?;
     let pipeline = Pipeline { repository, store, config, runner: &runner, stop: &stop, output };
-    let record = Tester { pipeline, retry: RetryPolicy::NEVER }.test(&commit)?;
+    let record = Tester { pipeline, retry: RetryPolicy::NEVER, notifier: notifier(store, &local, &stop) }
+        .test(&commit)?;
     Ok(match record.status {
         Status::Passed => ExitCode::SUCCESS,
         Status::Failed | Status::TimedOut => ExitCode::from(EXIT_TESTS_FAILED),
@@ -109,10 +114,15 @@ fn run(
     })
 }
 
+fn notifier<'a>(store: &'a Store, local: &'a LocalSettings, stop: &'a StopFlag) -> Option<Notifier<'a>> {
+    local.notify.as_ref().map(|settings| Notifier { settings, directory: store.root(), stop })
+}
+
 /// Takes the repository for this process and clears what a killed one left behind.
 fn prepare<'a>(
     store: &Store,
     config: &'a Config,
+    local: &'a LocalSettings,
     stop: &'a StopFlag,
 ) -> Result<(DockerRunner<'a>, StoreLock)> {
     let lock = store.lock()?;
@@ -122,7 +132,7 @@ fn prepare<'a>(
         report::say(&format!("removed {removed} container(s) left by an earlier run"));
     }
     store.recover(&lock)?;
-    Ok((docker.with_config(config), lock))
+    Ok((docker.with_config(config, &local.caches), lock))
 }
 
 fn clean(store: &Store) -> Result<ExitCode> {

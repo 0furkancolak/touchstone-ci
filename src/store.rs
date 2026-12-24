@@ -3,6 +3,7 @@
 //! ```text
 //! lock                    held while a process tests commits
 //! records.lock            held for a moment while runs are started or deleted
+//! local.toml              written by the user, see the module `local`
 //! last-seen.toml          branch name = commit up to which everything was tested
 //! runs/<commit>/result.toml
 //! runs/<commit>/log.txt
@@ -40,6 +41,17 @@ pub enum Status {
 }
 
 impl Status {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+            Self::TimedOut => "timed out",
+            Self::Interrupted => "interrupted",
+            Self::Error => "error",
+        }
+    }
+
     /// Whether the commit needs no further test when watching resumes.
     fn is_final(self) -> bool {
         matches!(self, Self::Passed | Self::Failed | Self::TimedOut)

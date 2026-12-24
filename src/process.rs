@@ -35,6 +35,11 @@ pub fn run_logged(mut command: Command, supervision: &Supervision, log: Sink) ->
     supervise(command, supervision, vec![(reader, log)])
 }
 
+/// Leaves the output where the caller of this function sent it.
+pub fn run_unread(command: Command, supervision: &Supervision) -> Result<Ending> {
+    supervise(command, supervision, Vec::new())
+}
+
 /// Returns stdout, or an error that carries stderr if the command does not succeed.
 pub fn run_captured(command: Command, supervision: &Supervision) -> Result<Vec<u8>> {
     let name = describe(&command);

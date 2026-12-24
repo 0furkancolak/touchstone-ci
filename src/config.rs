@@ -81,6 +81,7 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
+        reject_host_settings(text)?;
         let config: Self = toml::from_str(text)?;
         check_image(&config.image)?;
         check_limits(&config.limits)?;
@@ -89,11 +90,23 @@ impl Config {
     }
 }
 
-fn read_bounded(path: &Path) -> Result<String> {
+pub fn read_bounded(path: &Path) -> Result<String> {
     let mut text = String::new();
     File::open(path)?.take(MAX_FILE_BYTES + 1).read_to_string(&mut text)?;
     ensure!(text.len() as u64 <= MAX_FILE_BYTES, "file is larger than {MAX_FILE_BYTES} bytes");
     Ok(text)
+}
+
+/// A plain "unknown field" would not say where these belong.
+fn reject_host_settings(text: &str) -> Result<()> {
+    let table: toml::Table = toml::from_str(text)?;
+    for name in ["notify", "cache"] {
+        ensure!(
+            !table.contains_key(name),
+            "`{name}` reaches the host, so it belongs in .git/touchstone-ci/local.toml, which no commit can change"
+        );
+    }
+    Ok(())
 }
 
 fn check_image(image: &str) -> Result<()> {
@@ -104,21 +117,21 @@ fn check_image(image: &str) -> Result<()> {
 }
 
 fn check_limits(limits: &Limits) -> Result<()> {
-    check_range("memory_mb", limits.memory_mb, MEMORY_MB_RANGE)?;
-    check_range("cpus", limits.cpus, CPUS_RANGE)?;
-    check_range("processes", limits.processes, PROCESSES_RANGE)?;
-    check_range("step_seconds", limits.step_seconds, STEP_SECONDS_RANGE)?;
-    check_range("log_mb", limits.log_mb, LOG_MB_RANGE)
+    check_range("limits.memory_mb", limits.memory_mb, MEMORY_MB_RANGE)?;
+    check_range("limits.cpus", limits.cpus, CPUS_RANGE)?;
+    check_range("limits.processes", limits.processes, PROCESSES_RANGE)?;
+    check_range("limits.step_seconds", limits.step_seconds, STEP_SECONDS_RANGE)?;
+    check_range("limits.log_mb", limits.log_mb, LOG_MB_RANGE)
 }
 
-fn check_range<T: PartialOrd + std::fmt::Display>(
+pub fn check_range<T: PartialOrd + std::fmt::Display>(
     name: &str,
     value: T,
     range: RangeInclusive<T>,
 ) -> Result<()> {
     ensure!(
         range.contains(&value),
-        "`limits.{name}` is {value}, but it must be between {} and {}",
+        "`{name}` is {value}, but it must be between {} and {}",
         range.start(),
         range.end()
     );

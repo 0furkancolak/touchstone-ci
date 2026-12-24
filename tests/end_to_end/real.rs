@@ -109,3 +109,35 @@ fn container_of_a_killed_process_is_removed_later() {
     assert!(project.stdout(&["clean"]).contains("removed 1 container"));
     assert_eq!(containers(&project), 0);
 }
+
+#[test]
+#[ignore = "needs docker"]
+fn cache_can_be_read_but_not_written() {
+    let project =
+        project("cat /cache/data; echo changed > /cache/data; test ! -e /cache/new && ! touch /cache/new");
+    let cache = project.repository.path().canonicalize().unwrap().join(".git/cache");
+    std::fs::create_dir(&cache).unwrap();
+    std::fs::write(cache.join("data"), "cached\n").unwrap();
+    project.write_local_settings(&format!("[[cache]]\nsource = '{}'\ntarget = '/cache'", cache.display()));
+    assert_eq!(project.run(&["run"]).status.code(), Some(0));
+    let log = project.stdout(&["log"]);
+    assert!(log.contains("\ncached\n") && log.contains("Read-only file system"), "{log}");
+    assert_eq!(std::fs::read_to_string(cache.join("data")).unwrap(), "cached\n");
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn network_exists_only_when_asked_for() {
+    let project = Project::new(Engine::Real, &format!("network = 'bridge'\n{SETTINGS}"), "ls /sys/class/net");
+    assert_eq!(project.run(&["run"]).status.code(), Some(0));
+    assert!(project.stdout(&["log"]).contains("\neth0\n"));
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn container_that_ends_during_a_step_is_an_error() {
+    let project = project("kill -TERM 1; sleep 2; exit 1");
+    assert_eq!(project.run(&["run"]).status.code(), Some(2));
+    assert!(project.newest_run().contains("error"));
+    assert_eq!(containers(&project), 0);
+}

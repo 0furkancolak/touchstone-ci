@@ -4,6 +4,8 @@ mod config;
 mod container;
 mod docker;
 mod git;
+mod local;
+mod notify;
 mod pipeline;
 mod process;
 mod report;

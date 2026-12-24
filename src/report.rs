@@ -69,7 +69,7 @@ pub fn run_started(record: &RunRecord) -> String {
 }
 
 pub fn run_finished(record: &RunRecord) -> String {
-    let summary = format!("result: {} in {}", status_name(record.status), duration(record.duration_ms));
+    let summary = format!("result: {} in {}", record.status.name(), duration(record.duration_ms));
     match &record.error {
         Some(error) => format!("{summary}: {error}"),
         None => summary,
@@ -85,7 +85,7 @@ pub fn run_status(record: &RunRecord) -> String {
 }
 
 pub fn step_finished(step: &StepRecord) -> String {
-    let summary = format!("{}: {} in {}", step.name, status_name(step.status), duration(step.duration_ms));
+    let summary = format!("{}: {} in {}", step.name, step.status.name(), duration(step.duration_ms));
     match step.exit_code {
         Some(code) if step.status == Status::Failed => format!("{summary} (exit code {code})"),
         _ => summary,
@@ -101,7 +101,7 @@ pub fn run_list(records: &[RunRecord], now_unix_ms: u64) -> String {
         list += &format!(
             "{:<10}  {:<11}  {:>8}  {:>8}  {}{}\n",
             record.commit.short(),
-            status_name(record.status),
+            record.status.name(),
             run_time(record),
             age(now_unix_ms.saturating_sub(record.started_at_unix_ms) / 1000),
             record.subject,
@@ -122,17 +122,6 @@ fn run_time(record: &RunRecord) -> String {
 fn stopped_at(record: &RunRecord) -> String {
     let unsuccessful = record.steps.iter().find(|step| step.status != Status::Passed);
     unsuccessful.map_or_else(String::new, |step| format!(" [step: {}]", step.name))
-}
-
-fn status_name(status: Status) -> &'static str {
-    match status {
-        Status::Running => "running",
-        Status::Passed => "passed",
-        Status::Failed => "failed",
-        Status::TimedOut => "timed out",
-        Status::Interrupted => "interrupted",
-        Status::Error => "error",
-    }
 }
 
 fn duration(milliseconds: u64) -> String {

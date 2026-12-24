@@ -7,7 +7,7 @@ fn poll(fixture: &Fixture) -> BranchState {
 }
 
 fn poll_with(fixture: &Fixture, backlog: Backlog) -> BranchState {
-    let tester = Tester { pipeline: fixture.pipeline(), retry: RetryPolicy::NEVER };
+    let tester = Tester { pipeline: fixture.pipeline(), retry: RetryPolicy::NEVER, notifier: None };
     Watcher { tester, branches: Vec::new(), backlog }.poll("main").unwrap()
 }
 

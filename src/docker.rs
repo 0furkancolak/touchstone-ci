@@ -2,6 +2,7 @@
 
 use crate::config::{Config, Network};
 use crate::container::{ContainerId, ContainerRunner, StepEnding};
+use crate::local::Cache;
 use crate::process::{self, Ending, Supervision};
 use crate::stop::StopFlag;
 use anyhow::{Context, Result, bail, ensure};
@@ -16,7 +17,7 @@ use std::time::Duration;
 /// inside the container. The step's script stays a parameter of its own and needs no quoting.
 const JOIN_STREAMS: &str = r#"exec sh -c "$1" 2>&1"#;
 const OWNER_LABEL: &str = "touchstone-ci.owner";
-const WORKSPACE: &str = "/workspace";
+pub const WORKSPACE: &str = "/workspace";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Added to the sum of all step limits, for copying and for docker's own delays.
@@ -36,8 +37,8 @@ impl<'a> Docker<'a> {
         Self { owner, stop }
     }
 
-    pub fn with_config(self, config: &'a Config) -> DockerRunner<'a> {
-        DockerRunner { docker: self, config }
+    pub fn with_config(self, config: &'a Config, caches: &'a [Cache]) -> DockerRunner<'a> {
+        DockerRunner { docker: self, config, caches }
     }
 
     /// See [`ContainerRunner::remove_containers`]. Ignores the stop flag, because it also
@@ -74,6 +75,7 @@ impl<'a> Docker<'a> {
 pub struct DockerRunner<'a> {
     docker: Docker<'a>,
     config: &'a Config,
+    caches: &'a [Cache],
 }
 
 impl ContainerRunner for DockerRunner<'_> {
@@ -126,12 +128,12 @@ impl DockerRunner<'_> {
 
     /// Not interruptible: a container created after its command was killed would be missed by cleanup.
     fn create(&self) -> Result<ContainerId> {
-        let id = run_to_end(create_command(self.config, &self.docker.owner_label()))?;
+        let id = run_to_end(create_command(self.config, self.caches, &self.docker.owner_label()))?;
         ensure!(!id.trim().is_empty(), "docker did not return a container id");
         Ok(ContainerId(id.trim().to_owned()))
     }
 
-    /// Copies instead of mounting, so that nothing in the container can write to the host.
+    /// Copies instead of mounting, so that nothing in the container can write to the host's files.
     fn copy_source(&self, source: &Path, container: &ContainerId) -> Result<()> {
         let mut command = docker(["cp", "--quiet"]);
         command.arg(source.join(".")).arg(format!("{}:{WORKSPACE}", container.0));
@@ -143,7 +145,7 @@ impl DockerRunner<'_> {
     }
 }
 
-fn create_command(config: &Config, owner_label: &str) -> Command {
+fn create_command(config: &Config, caches: &[Cache], owner_label: &str) -> Command {
     let limits = &config.limits;
     let memory = format!("{}m", limits.memory_mb);
     let network = match config.network {
@@ -160,6 +162,10 @@ fn create_command(config: &Config, owner_label: &str) -> Command {
     command.args(["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]);
     // `docker cp` gives the files to root, and without capabilities only root can then write to them.
     command.args(["--user", "0:0", "--workdir", WORKSPACE, "--env", "CI=true"]);
+    for cache in caches {
+        let (source, target) = (cache.source.display(), cache.target.display());
+        command.arg("--mount").arg(format!("type=bind,source={source},target={target},readonly"));
+    }
     // The container only waits for `docker exec`. Its end is limited, so that it goes away
     // by itself even if touchstone-ci is killed and never started again.
     command.args(["--entrypoint", "sleep", &config.image, &lifetime_seconds(config).to_string()]);

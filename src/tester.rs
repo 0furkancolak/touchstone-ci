@@ -1,7 +1,8 @@
-//! Decides when a commit is tested again: only after docker problems, never after failed tests.
+//! Tests a commit until there is a result: docker problems are retried, failed tests are not.
 
 use crate::container::ContainerRunner;
 use crate::git::CommitId;
+use crate::notify::Notifier;
 use crate::pipeline::Pipeline;
 use crate::report;
 use crate::store::{RunRecord, Status};
@@ -24,10 +25,22 @@ impl RetryPolicy {
 pub struct Tester<'a, R> {
     pub pipeline: Pipeline<'a, R>,
     pub retry: RetryPolicy,
+    pub notifier: Option<Notifier<'a>>,
 }
 
 impl<R: ContainerRunner> Tester<'_, R> {
+    /// Notifies once, after the last attempt, and not when the user stopped the run.
     pub fn test(&self, commit: &CommitId) -> Result<RunRecord> {
+        let record = self.test_with_retries(commit)?;
+        if let Some(notifier) = &self.notifier
+            && !self.pipeline.stop.is_raised()
+        {
+            notifier.send(&record);
+        }
+        Ok(record)
+    }
+
+    fn test_with_retries(&self, commit: &CommitId) -> Result<RunRecord> {
         let RetryPolicy { retries, first_wait } = self.retry;
         let mut record = self.pipeline.test_commit(commit)?;
         let mut wait = first_wait;
