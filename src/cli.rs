@@ -32,9 +32,15 @@ pub enum Action {
         commit: String,
         #[command(flatten)]
         config: ConfigArgument,
+        /// Also show the output of the steps while they run
+        #[arg(long)]
+        follow: bool,
     },
     /// List past runs, newest first
     List {
+        /// Print a JSON array instead of a table
+        #[arg(long)]
+        json: bool,
         #[arg(long, default_value = "20")]
         limit: NonZeroUsize,
     },
@@ -42,6 +48,20 @@ pub enum Action {
     Log {
         #[arg(default_value = "HEAD")]
         commit: String,
+    },
+    /// Print the result of a commit and exit with 0 (passed), 1 (failed), 2 (error) or 3 (no result)
+    Status {
+        #[arg(default_value = "HEAD")]
+        commit: String,
+    },
+    /// Delete the results and logs of old runs
+    Prune {
+        /// How many of the newest runs to keep
+        #[arg(long)]
+        keep: usize,
+        /// Only show what would be deleted
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Remove containers left behind by a killed touchstone-ci
     Clean,

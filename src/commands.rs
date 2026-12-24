@@ -1,16 +1,18 @@
 //! Connects the command line to the modules that do the work.
 
+mod records;
+
 use crate::cli::{Action, Arguments};
 use crate::config::{self, Config};
 use crate::docker::{Docker, DockerRunner};
-use crate::git::{CommitId, Repository};
+use crate::git::Repository;
 use crate::pipeline::Pipeline;
 use crate::report;
 use crate::stop::StopFlag;
-use crate::store::{Status, Store, StoreLock, unix_now_ms};
+use crate::store::{PruneMode, Status, StepOutput, Store, StoreLock};
 use crate::watch::Watcher;
 use anyhow::{Context, Result};
-use std::fs;
+use records::ListFormat;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -28,9 +30,20 @@ pub fn execute(arguments: Arguments) -> Result<ExitCode> {
             let config = load_config(config.config)?;
             watch(&repository, &store, &config, branch, Duration::from_secs(interval))
         }
-        Action::Run { commit, config } => run(&repository, &store, &load_config(config.config)?, &commit),
-        Action::List { limit } => list(&store, limit.get()),
-        Action::Log { commit } => print_log(&repository, &store, &commit),
+        Action::Run { commit, config, follow } => {
+            let output = if follow { StepOutput::LogAndTerminal } else { StepOutput::LogOnly };
+            run(&repository, &store, &load_config(config.config)?, &commit, output)
+        }
+        Action::List { json, limit } => {
+            let format = if json { ListFormat::Json } else { ListFormat::Table };
+            records::list(&store, limit.get(), format)
+        }
+        Action::Log { commit } => records::print_log(&repository, &store, &commit),
+        Action::Status { commit } => records::status(&repository, &store, &commit),
+        Action::Prune { keep, dry_run } => {
+            let mode = if dry_run { PruneMode::DryRun } else { PruneMode::Delete };
+            records::prune(&store, keep, mode)
+        }
         Action::Clean => clean(&store),
     }
 }
@@ -55,18 +68,25 @@ fn watch(
     let stop = StopFlag::from_signals()?;
     let (runner, _lock) = prepare(store, config, &stop)?;
     report::say(&format!("watching branch {branch}, Ctrl-C stops"));
-    let pipeline = Pipeline { repository, store, config, runner: &runner, stop: &stop };
+    let pipeline =
+        Pipeline { repository, store, config, runner: &runner, stop: &stop, output: StepOutput::LogOnly };
     Watcher { pipeline, branch }.run(interval)?;
     report::say("stopped");
     Ok(ExitCode::SUCCESS)
 }
 
-fn run(repository: &Repository, store: &Store, config: &Config, revision: &str) -> Result<ExitCode> {
+fn run(
+    repository: &Repository,
+    store: &Store,
+    config: &Config,
+    revision: &str,
+    output: StepOutput,
+) -> Result<ExitCode> {
     let commit =
         repository.find_commit(revision)?.with_context(|| format!("`{revision}` is not a commit"))?;
     let stop = StopFlag::from_signals()?;
     let (runner, _lock) = prepare(store, config, &stop)?;
-    let pipeline = Pipeline { repository, store, config, runner: &runner, stop: &stop };
+    let pipeline = Pipeline { repository, store, config, runner: &runner, stop: &stop, output };
     let record = pipeline.test_commit(&commit)?;
     Ok(match record.status {
         Status::Passed => ExitCode::SUCCESS,
@@ -90,34 +110,6 @@ fn prepare<'a>(
     }
     store.recover(&lock)?;
     Ok((docker.with_config(config), lock))
-}
-
-fn list(store: &Store, limit: usize) -> Result<ExitCode> {
-    let mut records = Vec::new();
-    for run in store.runs()? {
-        match run {
-            Ok(record) => records.push(record),
-            Err(error) => report::warn(&format!("{error:#}")),
-        }
-    }
-    records.truncate(limit);
-    report::print(&report::run_list(&records, unix_now_ms()))?;
-    Ok(ExitCode::SUCCESS)
-}
-
-fn print_log(repository: &Repository, store: &Store, revision: &str) -> Result<ExitCode> {
-    let commit = find_tested_commit(repository, store, revision)?;
-    let log = fs::read(store.log_path(&commit))
-        .with_context(|| format!("there is no log for commit {}", commit.short()))?;
-    report::print(&String::from_utf8_lossy(&log))?;
-    Ok(ExitCode::SUCCESS)
-}
-
-fn find_tested_commit(repository: &Repository, store: &Store, revision: &str) -> Result<CommitId> {
-    if let Some(commit) = store.find_run(revision)? {
-        return Ok(commit);
-    }
-    repository.find_commit(revision)?.with_context(|| format!("`{revision}` is neither a run nor a commit"))
 }
 
 fn clean(store: &Store) -> Result<ExitCode> {

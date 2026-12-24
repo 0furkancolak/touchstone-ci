@@ -10,7 +10,7 @@ use crate::container::{ContainerId, ContainerRunner, StepEnding};
 use crate::git::{CommitId, Repository};
 use crate::pipeline::Pipeline;
 use crate::stop::StopFlag;
-use crate::store::{Store, StoreLock};
+use crate::store::{StepOutput, Store, StoreLock};
 use anyhow::{Result, bail};
 use std::cell::{Cell, RefCell};
 use std::fs;
@@ -93,6 +93,7 @@ impl Fixture {
             config: &self.config,
             runner: &self.runner,
             stop: &self.runner.stop,
+            output: StepOutput::LogOnly,
         }
     }
 

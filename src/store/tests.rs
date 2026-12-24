@@ -6,7 +6,7 @@ const LOG_BYTES: u64 = 1024;
 
 fn begin(fixture: &Fixture, id: char) -> RunRecord {
     let commit = commit_id(&id.to_string().repeat(40));
-    fixture.store.begin_run(&commit, "subject".to_owned(), LOG_BYTES).unwrap().0
+    fixture.store.begin_run(&commit, "subject".to_owned(), LOG_BYTES, StepOutput::LogOnly).unwrap().0
 }
 
 fn finish(fixture: &Fixture, id: char, status: Status, started_at_unix_ms: u64) -> CommitId {
@@ -99,7 +99,7 @@ fn finds_runs_by_unique_prefix() {
 fn log_drops_output_beyond_the_limit() {
     let fixture = Fixture::with_steps(&["pass"]);
     let path = fixture.store.root().join("log.txt");
-    let mut log = RunLog::create(&path, 4).unwrap();
+    let mut log = RunLog::create(&path, 4, StepOutput::LogOnly).unwrap();
     log.write_all(b"123").unwrap();
     log.write_all(b"456").unwrap();
     log.write_all(b"789").unwrap();
@@ -115,7 +115,7 @@ fn log_drops_output_beyond_the_limit() {
 fn log_with_note(output: &[&str]) -> String {
     let fixture = Fixture::with_steps(&["pass"]);
     let path = fixture.store.root().join("log.txt");
-    let mut log = RunLog::create(&path, 8).unwrap();
+    let mut log = RunLog::create(&path, 8, StepOutput::LogOnly).unwrap();
     for piece in output {
         log.write_all(piece.as_bytes()).unwrap();
     }
@@ -141,4 +141,20 @@ fn full_log_ends_its_last_line_once() {
         assert_eq!(log_with_note(&[output]), format!("{kept}{limit_note}[touchstone-ci] end\n"));
     }
     assert_eq!(log_with_note(&["12345678"]), "12345678\n[touchstone-ci] end\n");
+}
+
+#[test]
+fn prune_counts_only_finished_runs() {
+    let fixture = Fixture::with_steps(&["pass"]);
+    let running = begin(&fixture, 'a').commit;
+    let newest = finish(&fixture, 'b', Status::Failed, 300);
+    let old = finish(&fixture, 'c', Status::Passed, 200);
+    let damaged = finish(&fixture, 'd', Status::Passed, 400);
+    fs::write(fixture.store.result_path(&damaged), "status = ").unwrap();
+
+    let pruned = fixture.store.prune(1, PruneMode::Delete).unwrap();
+    let pruned: Vec<_> = pruned.into_iter().map(|run| run.commit).collect();
+    assert_eq!(pruned, [old, damaged]);
+    let left: Vec<_> = readable_runs(&fixture).into_iter().map(|run| run.commit).collect();
+    assert_eq!(left, [running, newest]);
 }

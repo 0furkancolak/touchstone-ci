@@ -10,8 +10,17 @@ action="$1"
 shift
 case "$action" in
     image | start) ;;
+    container) # inspect --format FORMAT CONTAINER
+        [ -d "$containers/$4" ] || { echo "no such container" >&2; exit 1; }
+        echo true
+        ;;
     ps) ls "$containers" ;;
     create)
+        if [ -e "$FAKE_DOCKER_DIR/refuse-once" ]; then
+            rm "$FAKE_DOCKER_DIR/refuse-once"
+            echo "daemon is restarting" >&2
+            exit 1
+        fi
         mkdir "$containers/c$$"
         echo "c$$"
         ;;

@@ -1,13 +1,13 @@
 //! The whole program with a stand-in for the docker command.
 
-use crate::project::{Engine, MIXED_LOG, MIXED_STEP, Project, wait_until};
+use crate::project::{MIXED_LOG, MIXED_STEP, Project, wait_until};
 use std::fs;
 use std::process::Command;
 
 const HANGING_STEP: &str = "echo $$ > ../../pid; sleep 300 & wait";
 
 fn project(settings: &str, step: &str) -> Project {
-    Project::new(Engine::Fake, &format!("image = 'fake'\n{settings}"), step)
+    Project::fake(settings, step)
 }
 
 fn containers(project: &Project) -> usize {

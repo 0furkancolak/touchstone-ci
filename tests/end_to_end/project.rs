@@ -46,6 +46,31 @@ impl Project {
         project
     }
 
+    /// With the fake docker.
+    pub fn fake(settings: &str, step: &str) -> Self {
+        Self::new(Engine::Fake, &format!("image = 'fake'\n{settings}"), step)
+    }
+
+    pub fn state_dir(&self) -> PathBuf {
+        self.repository.path().join(".git/touchstone-ci")
+    }
+
+    /// Writes the settings that belong to the user of this machine.
+    pub fn write_local_settings(&self, content: &str) {
+        fs::create_dir_all(self.state_dir()).unwrap();
+        fs::write(self.state_dir().join("local.toml"), content).unwrap();
+    }
+
+    /// Starts `watch` and returns once it knows the position of `branch`.
+    pub fn spawn_watch(&self, branch: &str, arguments: &[&str]) -> Background {
+        let watching = self.spawn(&[&["watch", "--interval", "1"], arguments].concat());
+        let last_seen = self.state_dir().join("last-seen.toml");
+        wait_until("the branch position is saved", || {
+            fs::read_to_string(&last_seen).is_ok_and(|positions| positions.contains(branch))
+        });
+        watching
+    }
+
     /// Where the fake docker keeps its containers.
     pub fn docker_dir(&self) -> PathBuf {
         self.repository.path().join(".git/fake-docker")

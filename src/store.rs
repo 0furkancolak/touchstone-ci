@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! lock                    held while a process tests commits
+//! records.lock            held for a moment while runs are started or deleted
 //! last-seen.toml          branch name = commit up to which everything was tested
 //! runs/<commit>/result.toml
 //! runs/<commit>/log.txt
@@ -10,12 +11,13 @@
 
 mod log;
 
-pub use log::RunLog;
+pub use log::{RunLog, StepOutput};
 
 use crate::git::{CommitId, Repository};
 use anyhow::{Context, Result, bail, ensure};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
 use std::io::ErrorKind;
@@ -89,6 +91,17 @@ pub fn milliseconds(duration: Duration) -> u64 {
     u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PruneMode {
+    DryRun,
+    Delete,
+}
+
+pub struct StoredRun {
+    pub commit: CommitId,
+    pub record: Result<RunRecord>,
+}
+
 pub struct Store {
     root: PathBuf,
 }
@@ -138,11 +151,15 @@ impl Store {
         commit: &CommitId,
         subject: String,
         log_bytes: u64,
+        output: StepOutput,
     ) -> Result<(RunRecord, RunLog)> {
-        fs::create_dir_all(self.run_dir(commit))?;
         let record = RunRecord::started_now(commit, subject);
-        self.save(&record)?;
-        let log = RunLog::create(&self.log_path(commit), log_bytes)?;
+        {
+            let _no_pruning = self.lock_records()?;
+            fs::create_dir_all(self.run_dir(commit))?;
+            self.save(&record)?;
+        }
+        let log = RunLog::create(&self.log_path(commit), log_bytes, output)?;
         Ok((record, log))
     }
 
@@ -152,12 +169,45 @@ impl Store {
 
     /// All runs, newest first. A damaged result does not hide the others.
     pub fn runs(&self) -> Result<Vec<Result<RunRecord>>> {
-        let mut runs: Vec<_> =
-            self.tested_commits()?.iter().map(|commit| read_toml(&self.result_path(commit))).collect();
-        runs.sort_by_key(|run: &Result<RunRecord>| {
-            std::cmp::Reverse(run.as_ref().map_or(0, |record| record.started_at_unix_ms))
-        });
+        Ok(self.stored_runs()?.into_iter().map(|run| run.record).collect())
+    }
+
+    /// `None` if the commit was never tested.
+    pub fn run(&self, commit: &CommitId) -> Result<Option<RunRecord>> {
+        let path = self.result_path(commit);
+        if path.exists() { read_toml(&path).map(Some) } else { Ok(None) }
+    }
+
+    /// Deletes all finished runs except the newest `keep` and returns them, or only returns them.
+    /// Works beside a `watch`: a run in progress is neither counted nor touched.
+    pub fn prune(&self, keep: usize, mode: PruneMode) -> Result<Vec<StoredRun>> {
+        if !self.runs_dir().exists() {
+            return Ok(Vec::new());
+        }
+        let _no_new_runs = self.lock_records()?;
+        let mut runs = self.stored_runs()?;
+        runs.retain(|run| !run.record.as_ref().is_ok_and(|record| record.status == Status::Running));
+        let old_runs = runs.split_off(keep.min(runs.len()));
+        if mode == PruneMode::Delete {
+            for run in &old_runs {
+                remove_dir_if_present(&self.run_dir(&run.commit))?;
+            }
+        }
+        Ok(old_runs)
+    }
+
+    /// Newest first. Damaged results have no time and count as the oldest.
+    fn stored_runs(&self) -> Result<Vec<StoredRun>> {
+        let read = |commit| StoredRun { record: read_toml(&self.result_path(&commit)), commit };
+        let mut runs: Vec<_> = self.tested_commits()?.into_iter().map(read).collect();
+        runs.sort_by_key(|run| Reverse(run.record.as_ref().map_or(0, |record| record.started_at_unix_ms)));
         Ok(runs)
+    }
+
+    fn lock_records(&self) -> Result<File> {
+        let file = File::create(self.root.join("records.lock"))?;
+        file.lock().context("cannot lock the records")?;
+        Ok(file)
     }
 
     pub fn has_final_result(&self, commit: &CommitId) -> bool {

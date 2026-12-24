@@ -4,6 +4,8 @@ use crate::store::{RunRecord, Status, StepRecord};
 use anyhow::Result;
 use std::io::{self, ErrorKind, Write};
 
+/// A program that never ends its line must not fill the memory.
+const MAX_LIVE_LINE_BYTES: usize = 64 * 1024;
 const SECONDS_PER_MINUTE: u64 = 60;
 const SECONDS_PER_HOUR: u64 = 60 * SECONDS_PER_MINUTE;
 const SECONDS_PER_DAY: u64 = 24 * SECONDS_PER_HOUR;
@@ -16,6 +18,36 @@ pub fn say(line: &str) {
 
 pub fn warn(line: &str) {
     let _ = writeln!(io::stderr(), "warning: {}", printable(line));
+}
+
+/// Shows step output while it is produced. Works line by line, because output arrives in pieces
+/// that can end in the middle of a character.
+#[derive(Default)]
+pub struct LiveOutput {
+    unfinished_line: Vec<u8>,
+}
+
+impl LiveOutput {
+    pub fn show(&mut self, bytes: &[u8]) {
+        self.unfinished_line.extend_from_slice(bytes);
+        let last_line_end = self.unfinished_line.iter().rposition(|byte| *byte == b'\n');
+        if let Some(end) = last_line_end {
+            let rest = self.unfinished_line.split_off(end + 1);
+            self.finish_line();
+            self.unfinished_line = rest;
+        } else if self.unfinished_line.len() > MAX_LIVE_LINE_BYTES {
+            self.finish_line();
+        }
+    }
+
+    pub fn finish_line(&mut self) {
+        if !self.unfinished_line.is_empty() {
+            let text = String::from_utf8_lossy(&self.unfinished_line);
+            let line_end = if text.ends_with("\r\n") { "\r\n" } else { "\n" };
+            say(text.strip_suffix(line_end).unwrap_or(&text));
+            self.unfinished_line.clear();
+        }
+    }
 }
 
 /// Prints a whole answer. `touchstone-ci log | head` closing the pipe early is not an error.
@@ -42,6 +74,14 @@ pub fn run_finished(record: &RunRecord) -> String {
         Some(error) => format!("{summary}: {error}"),
         None => summary,
     }
+}
+
+pub fn run_status(record: &RunRecord) -> String {
+    let result = match record.status {
+        Status::Running => "result: running".to_owned(),
+        _ => run_finished(record),
+    };
+    format!("{}{}\n{result}\n", run_started(record), stopped_at(record))
 }
 
 pub fn step_finished(step: &StepRecord) -> String {

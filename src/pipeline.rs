@@ -5,7 +5,7 @@ use crate::container::{ContainerId, ContainerRunner, StepEnding};
 use crate::git::{CommitId, Repository};
 use crate::report;
 use crate::stop::StopFlag;
-use crate::store::{RunLog, RunRecord, Status, StepRecord, Store, milliseconds};
+use crate::store::{RunLog, RunRecord, Status, StepOutput, StepRecord, Store, milliseconds};
 use anyhow::Result;
 use std::time::Instant;
 
@@ -17,13 +17,15 @@ pub struct Pipeline<'a, R> {
     pub config: &'a Config,
     pub runner: &'a R,
     pub stop: &'a StopFlag,
+    pub output: StepOutput,
 }
 
 impl<R: ContainerRunner> Pipeline<'_, R> {
     /// Fails only if the result cannot be kept. Every other problem becomes part of the result.
     pub fn test_commit(&self, commit: &CommitId) -> Result<RunRecord> {
         let subject = self.repository.subject(commit)?.chars().take(MAX_SUBJECT_CHARS).collect();
-        let (mut record, mut log) = self.store.begin_run(commit, subject, self.config.limits.log_bytes())?;
+        let (mut record, mut log) =
+            self.store.begin_run(commit, subject, self.config.limits.log_bytes(), self.output)?;
         report::say(&report::run_started(&record));
         let started = Instant::now();
 
