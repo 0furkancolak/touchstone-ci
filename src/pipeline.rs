@@ -78,6 +78,7 @@ impl<R: ContainerRunner> Pipeline<'_, R> {
 
     fn run_step(&self, container: &ContainerId, step: &Step, log: &mut RunLog) -> Result<StepRecord> {
         log.note(&format!("step: {}", step.name))?;
+        report::say(&format!("  {}: running", step.name));
         let started = Instant::now();
         let ending = self.runner.run_step(container, &step.run, log)?;
         let (status, exit_code) = match ending {

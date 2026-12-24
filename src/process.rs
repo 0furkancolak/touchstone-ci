@@ -27,7 +27,8 @@ pub enum Ending {
 
 type Sink<'a> = &'a mut (dyn Write + Send);
 
-/// Sends stdout and stderr to the same log, in the order they were written.
+/// Sends stdout and stderr to the same log, in the order they were written
+/// by the command itself.
 pub fn run_logged(mut command: Command, supervision: &Supervision, log: Sink) -> Result<Ending> {
     let (reader, writer) = io::pipe()?;
     command.stdout(writer.try_clone()?).stderr(writer);

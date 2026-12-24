@@ -29,7 +29,7 @@ pub fn execute(arguments: Arguments) -> Result<ExitCode> {
             watch(&repository, &store, &config, branch, Duration::from_secs(interval))
         }
         Action::Run { commit, config } => run(&repository, &store, &load_config(config.config)?, &commit),
-        Action::List { limit } => list(&store, limit),
+        Action::List { limit } => list(&store, limit.get()),
         Action::Log { commit } => print_log(&repository, &store, &commit),
         Action::Clean => clean(&store),
     }

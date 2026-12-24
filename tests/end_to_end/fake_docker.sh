@@ -19,7 +19,9 @@ case "$action" in
     exec)
         cd "$containers/$1"
         shift
-        exec "$@"
+        # Real docker carries stderr in a separate stream and loses its order. Here it is
+        # kept out of the log completely, so a step has to join the streams itself.
+        exec "$@" 2> "$FAKE_DOCKER_DIR/exec-stderr"
         ;;
     rm)
         shift 2

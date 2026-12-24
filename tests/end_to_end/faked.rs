@@ -1,6 +1,6 @@
 //! The whole program with a stand-in for the docker command.
 
-use crate::project::{Engine, Project, wait_until};
+use crate::project::{Engine, MIXED_LOG, MIXED_STEP, Project, wait_until};
 use std::fs;
 use std::process::Command;
 
@@ -54,6 +54,26 @@ fn failed_step_ends_the_run() {
 }
 
 #[test]
+fn log_keeps_the_order_of_both_streams() {
+    let project = project("", MIXED_STEP);
+    assert_eq!(project.run(&["run"]).status.code(), Some(1));
+    let log = project.stdout(&["log"]);
+    assert!(log.contains(MIXED_LOG) && log.contains("exit code 9"), "{log}");
+}
+
+#[test]
+fn running_step_is_visible() {
+    let project = project("", HANGING_STEP);
+    let mut running = project.spawn(&["run"]);
+    wait_for_step(&project);
+    assert!(project.spawned_stdout().ends_with("  first: running\n"), "{}", project.spawned_stdout());
+    let run = project.newest_run();
+    assert!(run.contains("running             -  "), "{run}");
+    running.signal("INT");
+    running.exit_code();
+}
+
+#[test]
 fn timeout_leaves_nothing_behind() {
     let project = project("[limits]\nstep_seconds = 1", HANGING_STEP);
     assert_eq!(project.run(&["run"]).status.code(), Some(1));
@@ -63,8 +83,8 @@ fn timeout_leaves_nothing_behind() {
 }
 
 #[test]
-fn ctrl_c_leaves_nothing_behind() {
-    for signal in ["INT", "TERM"] {
+fn stop_signals_leave_nothing_behind() {
+    for signal in ["INT", "TERM", "HUP", "QUIT"] {
         let project = project("", HANGING_STEP);
         let mut running = project.spawn(&["run"]);
         let step = wait_for_step(&project);
@@ -183,7 +203,13 @@ fn unusable_docker_is_reported() {
 #[test]
 fn bad_input_is_refused_before_docker_is_used() {
     let project = project("[limits]\ncpus = 0.0", "true");
-    for arguments in [&["run"][..], &["watch"], &["log", "nothing"], &["watch", "--interval", "0"]] {
+    for arguments in [
+        &["run"][..],
+        &["watch"],
+        &["log", "nothing"],
+        &["watch", "--interval", "0"],
+        &["list", "--limit", "0"],
+    ] {
         assert_eq!(project.run(arguments).status.code(), Some(2), "{arguments:?}");
     }
     assert!(!project.docker_dir().join("calls").exists());

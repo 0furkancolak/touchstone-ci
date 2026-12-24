@@ -1,6 +1,7 @@
-//! A flag that Ctrl-C raises and every long operation looks at.
+//! A flag that Ctrl-C and similar signals raise and every long operation looks at.
 
 use anyhow::{Context, Result};
+use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -12,11 +13,12 @@ const SLEEP_SLICE: Duration = Duration::from_millis(50);
 pub struct StopFlag(Arc<AtomicBool>);
 
 impl StopFlag {
-    /// Raised by SIGINT, SIGTERM and SIGHUP.
+    /// Raised by Ctrl-C, Ctrl-\\, a closed terminal and a plain `kill`.
     pub fn from_signals() -> Result<Self> {
         let flag = Self::default();
-        let raised_by_handler = flag.clone();
-        ctrlc::set_handler(move || raised_by_handler.raise()).context("cannot install the Ctrl-C handler")?;
+        for signal in [SIGINT, SIGQUIT, SIGHUP, SIGTERM] {
+            signal_hook::flag::register(signal, Arc::clone(&flag.0)).context("cannot handle stop signals")?;
+        }
         Ok(flag)
     }
 
@@ -25,6 +27,8 @@ impl StopFlag {
         Self::default()
     }
 
+    /// What a signal does, for tests.
+    #[cfg(test)]
     pub fn raise(&self) {
         self.0.store(true, Ordering::SeqCst);
     }

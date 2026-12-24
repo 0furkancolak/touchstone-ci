@@ -32,7 +32,9 @@ Ardından o dizinde izlemeyi başlatabilirsiniz:
 $ touchstone-ci watch
 watching branch main, Ctrl-C stops
 db45b5e530 failing
+  lint: running
   lint: passed in 0.0s
+  test: running
   test: failed in 0.0s (exit code 3)
 result: failed in 0.5s
 
@@ -60,7 +62,9 @@ bad
 
 Bütün komutlar `--repo YOL` seçeneğini, `watch` ve `run` ayrıca `--config DOSYA` seçeneğini kabul eder.
 
-`run` komutunun çıkış kodları: `0` geçti, `1` test başarısız veya süre doldu, `2` testler çalıştırılamadı, `130` Ctrl-C ile durduruldu.
+`run` komutunun çıkış kodları: `0` geçti, `1` test başarısız veya süre doldu, `2` testler çalıştırılamadı, `130` durduruldu. `watch` durdurulduğunda `0` ile çıkar, testlerin sonucu çıkış kodunu etkilemez. Başlatılamazsa kod `2` olur.
+
+Durdurmak için Ctrl-C yeterlidir. Ctrl-\, `kill` (SIGTERM) ve terminalin kapanması (SIGHUP) da aynı temizliği yapar ve aynı çıkış kodlarını verir.
 
 ### Ayarlar
 
@@ -85,7 +89,7 @@ Bilinmeyen alanlar ve aralık dışındaki değerler hata verir.
 2. Commit, geçici bir index ile `.git/touchstone-ci/work` altında yeni bir dizine çıkarılır.
 3. İmaj yerelde yoksa `docker pull` ile indirilir. Konteyner ağsız, yetkisiz (`--cap-drop ALL`, `no-new-privileges`) ve bellek, işlemci, süreç sayısı sınırlarıyla oluşturulur. Dosyalar `/workspace` içine kopyalanır, bilgisayarınızdan hiçbir dizin bağlanmaz.
 4. Adımlar aynı konteynerde sırayla `sh -c` ile çalışır. İlk başarısız adımda durulur.
-5. Konteyner ve geçici dizin her durumda silinir: başarı, hata, zaman aşımı, Ctrl-C.
+5. Konteyner ve geçici dizin her durumda silinir: başarı, hata, zaman aşımı, Ctrl-C ve diğer durdurma sinyalleri.
 
 Konteynerler, deponun yolunu taşıyan `touchstone-ci.owner` etiketiyle işaretlenir ve yalnızca bu etiketi taşıyanlar silinir. touchstone-ci zorla kapatılırsa (`kill -9`) kalan konteyneri bir sonraki `watch`, `run` veya `clean` temizler. Bunların hiçbiri çalıştırılmazsa, başlamış konteyner adım sürelerinin toplamı artı 5 dakika sonunda kendiliğinden kapanır ve silinir.
 
@@ -127,5 +131,6 @@ cargo test -- --ignored     # gerçek Docker ile
 - Commit'ler tek tek test edilir, paralel çalışma yoktur. Bir depoda aynı anda tek bir `watch` veya `run` çalışabilir.
 - Git geçmişi yeniden yazılır ve son görülen commit `git gc` ile silinirse aradaki commit'ler bulunamaz. Bu durumda uyarı yazılır ve yalnızca dalın ucu test edilir. Sırada beklerken silinen commit de uyarıyla atlanır.
 - Dala birleştirilen (merge) bir dalın commit'leri de tek tek test edilir.
+- Terminal kapanınca `watch` durur, `nohup` ile başlatılsa da böyledir. Açık kalması için `tmux` gibi bir araç kullanabilirsiniz.
 - Eski sonuçlar kendiliğinden silinmez. `.git/touchstone-ci/runs` altındaki dizinleri elle silebilirsiniz.
 - `log` ve `list`, terminali bozabilecek kontrol karakterlerini `�` olarak gösterir, bu yüzden renkler görünmez. Ham log dosyada durur.

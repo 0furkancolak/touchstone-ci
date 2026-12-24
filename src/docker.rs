@@ -12,6 +12,9 @@ use std::process::{Command, ExitStatus};
 use std::thread;
 use std::time::Duration;
 
+/// `docker exec` carries stdout and stderr separately and loses their order, so they are joined
+/// inside the container. The step's script stays a parameter of its own and needs no quoting.
+const JOIN_STREAMS: &str = r#"exec sh -c "$1" 2>&1"#;
 const OWNER_LABEL: &str = "touchstone-ci.owner";
 const WORKSPACE: &str = "/workspace";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
@@ -88,7 +91,7 @@ impl ContainerRunner for DockerRunner<'_> {
         script: &str,
         log: &mut (dyn Write + Send),
     ) -> Result<StepEnding> {
-        let command = docker(["exec", &container.0, "sh", "-c", script]);
+        let command = docker(["exec", &container.0, "sh", "-c", JOIN_STREAMS, "sh", script]);
         let supervision = Supervision { timeout: self.config.limits.step_timeout(), stop: self.docker.stop };
         Ok(match process::run_logged(command, &supervision, log).context("cannot run `docker exec`")? {
             Ending::Exited(status) => step_ending(status),

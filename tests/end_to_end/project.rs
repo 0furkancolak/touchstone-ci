@@ -4,11 +4,18 @@ use crate::repository::TestRepository;
 use std::fs::{self, File};
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, Command, Output};
 use std::thread;
 use std::time::{Duration, Instant};
 
 const PATIENCE: Duration = Duration::from_secs(20);
+
+/// Mixes both streams, quotes, several lines and a parameter, and ends with its own exit code.
+pub const MIXED_STEP: &str = "echo 1; echo 2 >&2; echo \"3 'x'\"
+echo \"4 $0\" >&2
+echo 5; exit 9";
+pub const MIXED_LOG: &str =
+    "[touchstone-ci] step: first\n1\n2\n3 'x'\n4 sh\n5\n[touchstone-ci] first: failed";
 
 pub enum Engine {
     Fake,
@@ -64,13 +71,23 @@ impl Project {
     }
 
     pub fn spawn(&self, arguments: &[&str]) -> Background {
+        let stdout = File::create(self.stdout_path()).unwrap();
         let stderr = File::create(self.stderr_path()).unwrap();
-        Background(self.command(arguments).stdout(Stdio::null()).stderr(stderr).spawn().unwrap())
+        Background(self.command(arguments).stdout(stdout).stderr(stderr).spawn().unwrap())
+    }
+
+    /// What the last spawned program wrote to stdout so far.
+    pub fn spawned_stdout(&self) -> String {
+        fs::read_to_string(self.stdout_path()).unwrap()
     }
 
     /// What the last spawned program wrote to stderr so far.
     pub fn spawned_stderr(&self) -> String {
         fs::read_to_string(self.stderr_path()).unwrap()
+    }
+
+    fn stdout_path(&self) -> PathBuf {
+        self.repository.path().join(".git/spawned-stdout")
     }
 
     fn stderr_path(&self) -> PathBuf {

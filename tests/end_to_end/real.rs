@@ -5,7 +5,7 @@
 //! cargo test -- --ignored
 //! ```
 
-use crate::project::{Engine, Project, wait_until};
+use crate::project::{Engine, MIXED_LOG, MIXED_STEP, Project, wait_until};
 use std::process::Command;
 
 const SETTINGS: &str = "image = 'alpine:3.20'\n[limits]\nmemory_mb = 64\nprocesses = 32\nstep_seconds = 3";
@@ -39,6 +39,15 @@ fn container_has_no_network_and_no_privileges() {
     assert!(log.contains("step: first\nlo\nCapEff:\t0000000000000000\n"), "{log}");
     assert_eq!(containers(&project), 0);
     assert_eq!(project.repository.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn log_keeps_the_order_of_both_streams() {
+    let project = project(MIXED_STEP);
+    assert_eq!(project.run(&["run"]).status.code(), Some(1));
+    let log = project.stdout(&["log"]);
+    assert!(log.contains(MIXED_LOG) && log.contains("exit code 9"), "{log}");
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use clap::{Args, Parser, Subcommand};
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 /// Tests every new commit of a local git branch in an isolated Docker container.
@@ -34,8 +35,8 @@ pub enum Action {
     },
     /// List past runs, newest first
     List {
-        #[arg(long, default_value_t = 20)]
-        limit: usize,
+        #[arg(long, default_value = "20")]
+        limit: NonZeroUsize,
     },
     /// Print the log of a commit
     Log {

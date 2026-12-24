@@ -62,13 +62,21 @@ pub fn run_list(records: &[RunRecord], now_unix_ms: u64) -> String {
             "{:<10}  {:<11}  {:>8}  {:>8}  {}{}\n",
             record.commit.short(),
             status_name(record.status),
-            duration(record.duration_ms),
+            run_time(record),
             age(now_unix_ms.saturating_sub(record.started_at_unix_ms) / 1000),
             record.subject,
             stopped_at(record),
         );
     }
     list
+}
+
+/// The duration is known only at the end; until then the age column tells how long it has been.
+fn run_time(record: &RunRecord) -> String {
+    match record.status {
+        Status::Running => "-".to_owned(),
+        _ => duration(record.duration_ms),
+    }
 }
 
 fn stopped_at(record: &RunRecord) -> String {

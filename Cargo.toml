@@ -9,7 +9,7 @@ publish = false
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
-ctrlc = { version = "3.5.4", features = ["termination"] }
 nix = { version = "0.32.0", default-features = false, features = ["signal"] }
 serde = { version = "1.0.230", features = ["derive"] }
+signal-hook = { version = "0.4.6", default-features = false }
 toml = "1.2.3"
