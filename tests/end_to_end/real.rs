@@ -66,7 +66,9 @@ fn log_keeps_the_order_of_both_streams() {
 #[test]
 #[ignore = "needs docker"]
 fn memory_limit_ends_the_step() {
-    let project = project("x=$(head -c 200000000 /dev/zero | tr '\\0' a); echo survived");
+    let settings = SETTINGS.replace("step_seconds = 3", "step_seconds = 30");
+    let step = "x=$(head -c 200000000 /dev/zero | tr '\\0' a); echo survived";
+    let project = Project::new(Engine::Real, &settings, step);
     assert_eq!(project.run(&["run"]).status.code(), Some(1));
     let log = project.stdout(&["log"]);
     assert!(log.contains("exit code 137") && !log.contains("survived"), "{log}");
