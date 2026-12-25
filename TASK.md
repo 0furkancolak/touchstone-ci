@@ -15,6 +15,12 @@ Yeni commit'te testleri yalıtılmış çalıştırır.
 - Show step output live on request, print results as JSON, and tell a commit's result by exit code.
 - Delete old results on request, with a dry run first, without touching a run in progress.
 - Run an optional notify command after a result, and mount optional read-only caches. Both come only from the user's local settings, never from a commit.
+- Test several commits, branches and images at once, up to a limit (one by default). Run the same steps in several images and summarize the result per image.
+- Run a step only after a failure, always, or only when chosen files changed.
+- Keep chosen files of a step, limited in size and never written outside the result directory.
+- Limit the disk space of a container, and delete old results automatically on request.
+- Test failed commits again, write a first step file without replacing one, and check the settings without running anything.
+- Show step durations and flaky steps, a colored log, a live terminal screen for `watch`, and a static HTML report in one file without a server.
 
 ## Done
 
