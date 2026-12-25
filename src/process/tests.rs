@@ -64,6 +64,21 @@ fn captured_failure_carries_stderr() {
 }
 
 #[test]
+fn input_reaches_the_command_and_errors_of_both_sides_are_kept() {
+    let supervision = Supervision { timeout: LONG, stop: &StopFlag::never() };
+    let send = |script, bytes: &'static [u8]| {
+        run_with_input(shell(script), &supervision, move |mut input| Ok(input.write_all(bytes)?))
+    };
+    send("test $(cat) = hello", b"hello").unwrap();
+    // More than a pipe holds, so writing would never end if the command's end went unnoticed.
+    let error = send("echo reason >&2; exit 1", &[0; 1 << 20]).unwrap_err();
+    assert!(error.to_string().contains("reason"));
+
+    let error = run_with_input(shell("cat > /dev/null"), &supervision, |_| bail!("unreadable")).unwrap_err();
+    assert!(format!("{error:#}").contains("unreadable"));
+}
+
+#[test]
 fn captured_output_is_bounded() {
     let supervision = Supervision { timeout: LONG, stop: &StopFlag::never() };
     let error = run_captured(shell("exec cat /dev/zero"), &supervision).unwrap_err();

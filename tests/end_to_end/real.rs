@@ -41,6 +41,19 @@ fn container_has_no_network_and_no_privileges() {
     assert_eq!(project.repository.git(&["status", "--porcelain"]), "");
 }
 
+/// Root without capabilities can only do this with its own files.
+#[test]
+#[ignore = "needs docker"]
+fn steps_can_change_the_tested_files() {
+    let project = project(
+        "set -e; ls -ldn sub sub/*; echo more >> sub/file; touch sub/new; chmod 700 sub/file; rm sub/file",
+    );
+    std::fs::create_dir(project.repository.path().join("sub")).unwrap();
+    project.repository.write("sub/file", "content");
+    project.repository.commit("files in a directory");
+    assert_eq!(project.run(&["run"]).status.code(), Some(0), "{}", project.stdout(&["log"]));
+}
+
 #[test]
 #[ignore = "needs docker"]
 fn log_keeps_the_order_of_both_streams() {

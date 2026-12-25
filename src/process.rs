@@ -52,18 +52,39 @@ pub fn run_guarded(
 ) -> Result<Ending> {
     let (reader, writer) = pipe()?;
     command.stdout(writer.try_clone()?).stderr(writer);
-    supervise(command, supervision, guard, vec![(reader, log)])
+    supervise(command, Stdio::null(), supervision, guard, vec![(reader, log)])
 }
 
 /// Leaves the output where the caller of this function sent it.
 pub fn run_unread(command: Command, supervision: &Supervision) -> Result<Ending> {
-    supervise(command, supervision, None, Vec::new())
+    supervise(command, Stdio::null(), supervision, None, Vec::new())
 }
 
 /// Returns stdout, or an error that carries stderr if the command does not succeed.
 pub fn run_captured(command: Command, supervision: &Supervision) -> Result<Vec<u8>> {
+    run_captured_from(command, Stdio::null(), supervision)
+}
+
+/// Like [`run_captured`], while `write_input` writes what the command reads from stdin.
+pub fn run_with_input(
+    command: Command,
+    supervision: &Supervision,
+    write_input: impl FnOnce(PipeWriter) -> Result<()> + Send,
+) -> Result<()> {
+    let (reader, writer) = pipe()?;
+    thread::scope(|scope| {
+        let writing = scope.spawn(move || write_input(writer));
+        let output = run_captured_from(command, reader.into(), supervision);
+        let written = writing.join().expect("writing the input does not panic");
+        // A command that fails also stops reading, so its own error is the one that explains more.
+        output?;
+        written.context("cannot write the input")
+    })
+}
+
+fn run_captured_from(command: Command, input: Stdio, supervision: &Supervision) -> Result<Vec<u8>> {
     let name = describe(&command);
-    let output = capture(command, supervision).with_context(|| format!("cannot run `{name}`"))?;
+    let output = capture_from(command, input, supervision).with_context(|| format!("cannot run `{name}`"))?;
     check_success(&name, &output.ending, &output.stderr, supervision)?;
     Ok(output.stdout)
 }
@@ -75,8 +96,13 @@ pub fn run_to_writer(mut command: Command, supervision: &Supervision, target: Si
     let (stderr_reader, stderr_writer) = pipe()?;
     command.stdout(stdout_writer).stderr(stderr_writer);
     let mut stderr = BoundedBuffer::default();
-    let ending =
-        supervise(command, supervision, None, vec![(stdout_reader, target), (stderr_reader, &mut stderr)])?;
+    let ending = supervise(
+        command,
+        Stdio::null(),
+        supervision,
+        None,
+        vec![(stdout_reader, target), (stderr_reader, &mut stderr)],
+    )?;
     check_success(&name, &ending, &stderr.0, supervision)
 }
 
@@ -97,7 +123,11 @@ pub struct Captured {
     pub stderr: Vec<u8>,
 }
 
-pub fn capture(mut command: Command, supervision: &Supervision) -> Result<Captured> {
+pub fn capture(command: Command, supervision: &Supervision) -> Result<Captured> {
+    capture_from(command, Stdio::null(), supervision)
+}
+
+fn capture_from(mut command: Command, input: Stdio, supervision: &Supervision) -> Result<Captured> {
     let (stdout_reader, stdout_writer) = pipe()?;
     let (stderr_reader, stderr_writer) = pipe()?;
     command.stdout(stdout_writer).stderr(stderr_writer);
@@ -105,6 +135,7 @@ pub fn capture(mut command: Command, supervision: &Supervision) -> Result<Captur
     let mut stderr = BoundedBuffer::default();
     let ending = supervise(
         command,
+        input,
         supervision,
         None,
         vec![(stdout_reader, &mut stdout), (stderr_reader, &mut stderr)],
@@ -135,13 +166,14 @@ fn spawn(command: &mut Command) -> io::Result<Child> {
 
 fn supervise(
     mut command: Command,
+    input: Stdio,
     supervision: &Supervision,
     guard: Option<Guard>,
     streams: Vec<(PipeReader, Sink)>,
 ) -> Result<Ending> {
     // A separate process group keeps the terminal's Ctrl-C away from the child, so that
     // cleanup commands survive it, and lets a kill reach the child's own children.
-    command.stdin(Stdio::null()).process_group(0);
+    command.stdin(input).process_group(0);
     let mut child = spawn(&mut command)?;
     // The command still owns the write ends; readers see the end of output only once they close.
     drop(command);

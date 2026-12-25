@@ -39,11 +39,11 @@ case "$action" in
         echo "c$$"
         ;;
     cp)
-        if [ "$2" = - ]; then
+        if [ "$1" = --quiet ]; then
+            tar -x -f - --strip-components 1 -C "$containers/${3%%:*}"
+        else
             path="$containers/${1%%:*}/${1#*:/workspace/}"
             tar -c -C "$(dirname "$path")" "$(basename "$path")"
-        else
-            cp -R "$2" "$containers/${3%%:*}"
         fi
         ;;
     exec)

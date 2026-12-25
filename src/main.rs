@@ -21,6 +21,7 @@ mod store;
 mod tester;
 #[cfg(test)]
 mod testing;
+mod upload;
 mod watch;
 
 use clap::Parser;

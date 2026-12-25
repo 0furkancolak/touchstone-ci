@@ -5,8 +5,9 @@ use crate::container::{ContainerId, ContainerRunner, Job, StepEnding};
 use crate::local::Cache;
 use crate::process::{self, Ending, Guard, Supervision};
 use crate::stop::StopFlag;
+use crate::upload;
 use anyhow::{Context, Result, bail, ensure};
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
@@ -159,9 +160,11 @@ impl DockerRunner<'_> {
 
     /// Copies instead of mounting, so that nothing in the container can write to the host's files.
     fn copy_source(&self, source: &Path, container: &ContainerId) -> Result<()> {
-        let mut command = docker(["cp", "--quiet"]);
-        command.arg(source.join(".")).arg(format!("{}:{WORKSPACE}", container.0));
-        process::run_captured(command, &self.transfer()).map(drop)
+        let command = docker(["cp", "--quiet", "-", &format!("{}:/", container.0)]);
+        let name = Path::new(WORKSPACE.trim_start_matches('/'));
+        process::run_with_input(command, &self.transfer(), |input| {
+            upload::pack(source, name, &mut BufWriter::new(input))
+        })
     }
 
     fn transfer(&self) -> Supervision<'_> {
@@ -186,7 +189,7 @@ fn create_command(config: &Config, caches: &[Cache], image: &str, labels: &[Stri
     command.args(["--cpus", &limits.cpus.to_string()]);
     command.args(["--pids-limit", &limits.processes.to_string()]);
     command.args(["--cap-drop", "ALL", "--security-opt", "no-new-privileges"]);
-    // `docker cp` gives the files to root, and without capabilities only root can then write to them.
+    // The copied files belong to root, and without capabilities only root can then write to them.
     command.args(["--user", "0:0", "--workdir", WORKSPACE, "--env", "CI=true"]);
     for cache in caches {
         let (source, target) = (cache.source.display(), cache.target.display());
