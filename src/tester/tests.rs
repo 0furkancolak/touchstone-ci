@@ -35,17 +35,18 @@ fn stop_ends_the_wait() {
 
     let fixture = Fixture::with_steps(&["break"]);
     let commit = fixture.commit_file("content");
-    let stop = fixture.runner.stop.clone();
-    let stopper = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(300));
-        stop.raise();
+    let (store, stop) = (&fixture.store, &fixture.runner.stop);
+    let is_saved = || store.run(&commit).is_ok_and(|run| run.is_some_and(|run| run.status == Status::Error));
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !is_saved() {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            stop.raise();
+        });
+        let tester = Tester { pipeline: fixture.pipeline(), retry: endless, notifier: None, keep: None };
+        assert_eq!(tester.test(&commit).unwrap().unwrap().status, Status::Error);
     });
-    let record = Tester { pipeline: fixture.pipeline(), retry: endless, notifier: None, keep: None }
-        .test(&commit)
-        .unwrap()
-        .unwrap();
-    assert_eq!(record.status, Status::Error);
-    stopper.join().unwrap();
 }
 
 #[test]

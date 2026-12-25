@@ -12,7 +12,9 @@ fn notify_command_gets_the_result() {
     assert_eq!(project.run(&["run"]).status.code(), Some(1));
     let commit = project.repository.git(&["rev-parse", "HEAD"]);
     let notified = fs::read_to_string(project.state_dir().join("notified")).unwrap();
-    assert_eq!(notified, format!("{commit} failed 0\n"));
+    let runs: serde_json::Value = serde_json::from_str(&project.stdout(&["list", "--json"])).unwrap();
+    let seconds = runs[0]["duration_ms"].as_u64().unwrap() / 1000;
+    assert_eq!(notified, format!("{commit} failed {seconds}\n"));
 }
 
 #[test]
