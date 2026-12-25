@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <title>touchstone-ci</title>
+  <!-- A black touchstone with the streak that a piece of gold leaves on it. The pale rim keeps
+       the stone visible on a dark background. -->
+  <defs>
+    <path id="stone" d="M330 122 C470 62 676 78 790 168 C912 264 976 440 936 612 C900 776 770 912 588 938 C404 964 202 902 116 748 C36 604 76 420 156 288 C200 214 256 154 330 122 Z"/>
+    <clipPath id="inside"><use href="#stone"/></clipPath>
+  </defs>
+  <use href="#stone" fill="#2a2f3a"/>
+  <g clip-path="url(#inside)">
+    <path d="M0 0 H1024 V250 C820 190 700 250 520 236 C360 224 220 300 60 520 L0 600 Z" fill="#454d5f"/>
+  </g>
+  <use href="#stone" fill="none" stroke="#98a1b5" stroke-width="36"/>
+  <g fill="#f7b92f">
+    <path d="M214 700 C340 560 560 400 806 300 C822 294 836 312 824 326 C770 384 742 392 700 432 C560 520 420 620 300 742 C262 778 184 736 214 700 Z"/>
+    <path d="M392 756 C500 650 640 550 774 470 C792 460 808 480 794 496 C690 590 560 670 452 778 C424 804 366 782 392 756 Z"/>
+  </g>
+  <path d="M262 690 C400 550 580 430 762 340 C600 450 440 560 318 690 C296 712 244 712 262 690 Z" fill="#ffe08a"/>
+</svg>
