@@ -8,7 +8,8 @@ use std::process::{Child, Command, Output};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const PATIENCE: Duration = Duration::from_secs(20);
+/// Only a failing test waits this long. Starting a container took 24 seconds on a busy Mac.
+const PATIENCE: Duration = Duration::from_secs(3 * 60);
 
 /// Mixes both streams, quotes, several lines and a parameter, and ends with its own exit code.
 pub const MIXED_STEP: &str = "echo 1; echo 2 >&2; echo \"3 'x'\"

@@ -10,6 +10,9 @@ use std::process::Command;
 
 const SETTINGS: &str = "image = 'alpine:3.20'\n[limits]\nmemory_mb = 64\nprocesses = 32\nstep_seconds = 3";
 
+/// Longer than the test takes with a slow docker, because the container has to outlive it.
+const OTHER_CONTAINER_SECONDS: &str = "1800";
+
 fn project(step: &str) -> Project {
     Project::new(Engine::Real, SETTINGS, step)
 }
@@ -94,7 +97,7 @@ fn timeout_and_ctrl_c_remove_only_our_container() {
         "touchstone-ci.owner=/other",
         "alpine:3.20",
         "sleep",
-        "60",
+        OTHER_CONTAINER_SECONDS,
     ]);
     let project = project("echo ready; sleep 60");
     assert_eq!(project.run(&["run"]).status.code(), Some(1));
