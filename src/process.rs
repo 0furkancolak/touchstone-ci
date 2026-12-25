@@ -1,12 +1,14 @@
 //! Runs child processes with a time limit, a stop flag and bounded output.
 
+use crate::parallel::lock;
 use crate::stop::StopFlag;
 use anyhow::{Context, Result, bail};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
-use std::io::{self, PipeReader, Write};
+use std::io::{self, PipeReader, PipeWriter, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -48,7 +50,7 @@ pub fn run_guarded(
     guard: Option<Guard>,
     log: Sink,
 ) -> Result<Ending> {
-    let (reader, writer) = io::pipe()?;
+    let (reader, writer) = pipe()?;
     command.stdout(writer.try_clone()?).stderr(writer);
     supervise(command, supervision, guard, vec![(reader, log)])
 }
@@ -69,8 +71,8 @@ pub fn run_captured(command: Command, supervision: &Supervision) -> Result<Vec<u
 /// Sends stdout to `target`, with the same errors as [`run_captured`].
 pub fn run_to_writer(mut command: Command, supervision: &Supervision, target: Sink) -> Result<()> {
     let name = describe(&command);
-    let (stdout_reader, stdout_writer) = io::pipe()?;
-    let (stderr_reader, stderr_writer) = io::pipe()?;
+    let (stdout_reader, stdout_writer) = pipe()?;
+    let (stderr_reader, stderr_writer) = pipe()?;
     command.stdout(stdout_writer).stderr(stderr_writer);
     let mut stderr = BoundedBuffer::default();
     let ending =
@@ -96,8 +98,8 @@ pub struct Captured {
 }
 
 pub fn capture(mut command: Command, supervision: &Supervision) -> Result<Captured> {
-    let (stdout_reader, stdout_writer) = io::pipe()?;
-    let (stderr_reader, stderr_writer) = io::pipe()?;
+    let (stdout_reader, stdout_writer) = pipe()?;
+    let (stderr_reader, stderr_writer) = pipe()?;
     command.stdout(stdout_writer).stderr(stderr_writer);
     let mut stdout = BoundedBuffer::default();
     let mut stderr = BoundedBuffer::default();
@@ -117,6 +119,20 @@ fn describe(command: &Command) -> String {
     subcommand.map_or_else(|| program.to_string(), |subcommand| format!("{program} {subcommand}"))
 }
 
+/// macOS creates a pipe and marks it as closed on exec in two steps. A child that another thread
+/// starts in between would keep the pipe open, and its reader would wait for that child too.
+static PIPE_OR_SPAWN: Mutex<()> = Mutex::new(());
+
+fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
+    let _alone = lock(&PIPE_OR_SPAWN);
+    io::pipe()
+}
+
+fn spawn(command: &mut Command) -> io::Result<Child> {
+    let _alone = lock(&PIPE_OR_SPAWN);
+    command.spawn()
+}
+
 fn supervise(
     mut command: Command,
     supervision: &Supervision,
@@ -126,7 +142,7 @@ fn supervise(
     // A separate process group keeps the terminal's Ctrl-C away from the child, so that
     // cleanup commands survive it, and lets a kill reach the child's own children.
     command.stdin(Stdio::null()).process_group(0);
-    let mut child = command.spawn()?;
+    let mut child = spawn(&mut command)?;
     // The command still owns the write ends; readers see the end of output only once they close.
     drop(command);
 

@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Read;
 
 const LONG: Duration = Duration::from_secs(30);
 const SHORT: Duration = Duration::from_millis(200);
@@ -84,4 +85,25 @@ fn guard_ends_a_running_child_and_judges_a_finished_one() {
         let ending = run_guarded(shell(script), &supervision, Some(guard), &mut Vec::new()).unwrap();
         assert_eq!(ending, Ending::GuardViolated, "{script}");
     }
+}
+
+#[test]
+fn pipe_does_not_leak_into_a_child_of_another_thread() {
+    const CHILDREN: usize = 100;
+    let started = Instant::now();
+    thread::scope(|scope| {
+        let start_child = |_| spawn(Command::new("sleep").arg("30")).unwrap();
+        let spawning = scope.spawn(move || (0..CHILDREN).map(start_child).collect::<Vec<_>>());
+        while !spawning.is_finished() {
+            let (mut reader, writer) = pipe().unwrap();
+            drop(writer);
+            // Waits for the end of every child that got the write end.
+            assert_eq!(reader.read(&mut [0]).unwrap(), 0);
+        }
+        for mut child in spawning.join().unwrap() {
+            child.kill().unwrap();
+            child.wait().unwrap();
+        }
+    });
+    assert!(started.elapsed() < LONG, "a child kept a pipe of another thread open");
 }
