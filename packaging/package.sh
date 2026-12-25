@@ -33,12 +33,21 @@ make_app() {
     cp "$binary" "$contents/MacOS/$name"
 }
 
+# Panic messages contain source paths. Without this, the home directory of the builder is public.
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo"
 cargo build --release --locked ${features[@]+"${features[@]}"}
 binary="${CARGO_TARGET_DIR:-target}/release/$name"
+if grep -aqF "$cargo_home/" "$binary"; then
+    echo "$binary contains the path $cargo_home" >&2
+    exit 1
+fi
 
 rm -rf "dist/$folder"
 mkdir -p "dist/$folder"
-cp "$binary" LICENSE THIRD_PARTY_LICENSES.txt README.md README.en.md CHANGELOG.md "dist/$folder/"
+cp "$binary" LICENSE THIRD_PARTY_LICENSES.txt README.md README.en.md CHANGELOG.md SECURITY.md "dist/$folder/"
+mkdir -p "dist/$folder/assets/logo"
+cp assets/logo/logo.svg "dist/$folder/assets/logo/"
 
 if [ "$(uname)" = Darwin ]; then
     sign "dist/$folder/$name"
