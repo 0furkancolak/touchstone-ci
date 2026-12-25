@@ -1,12 +1,16 @@
-//! Tests one commit: export, start a container, run the steps, clean up, save the result.
+//! Tests one commit in every image of the step file and saves the result.
 
-use crate::config::{Config, Step};
-use crate::container::{ContainerId, ContainerRunner, StepEnding};
+mod job;
+
+use crate::config::Config;
+use crate::container::{ContainerRunner, Job};
 use crate::git::{CommitId, Repository};
-use crate::report;
+use crate::parallel::{self, Slots};
+use crate::progress::{Event, Progress};
 use crate::stop::StopFlag;
-use crate::store::{RunLog, RunRecord, Status, StepOutput, StepRecord, Store, milliseconds};
-use anyhow::Result;
+use crate::store::{JobRecord, RunRecord, Status, StepOutput, Store, WorkDir, milliseconds};
+use anyhow::{Result, anyhow};
+use job::JobRun;
 use std::time::Instant;
 
 const MAX_SUBJECT_CHARS: usize = 200;
@@ -18,82 +22,58 @@ pub struct Pipeline<'a, R> {
     pub runner: &'a R,
     pub stop: &'a StopFlag,
     pub output: StepOutput,
+    pub progress: &'a dyn Progress,
+    pub slots: &'a Slots,
+}
+
+/// What all jobs of a commit share.
+struct Prepared {
+    work: WorkDir,
+    /// `None` if no step asks for it.
+    changed_files: Option<Vec<String>>,
 }
 
 impl<R: ContainerRunner> Pipeline<'_, R> {
     /// Fails only if the result cannot be kept. Every other problem becomes part of the result.
+    /// The caller holds one slot; further images use the slots that are free right now.
     pub fn test_commit(&self, commit: &CommitId) -> Result<RunRecord> {
         let subject = self.repository.subject(commit)?.chars().take(MAX_SUBJECT_CHARS).collect();
-        let (mut record, mut log) =
-            self.store.begin_run(commit, subject, self.config.limits.log_bytes(), self.output)?;
-        report::say(&report::run_started(&record));
+        let mut record = self.store.begin_run(commit, subject)?;
+        self.progress.show(Event::RunStarted(&record));
         let started = Instant::now();
 
-        let outcome = self.export_and_run(&mut record, &mut log);
-        let cleanup = self.runner.remove_containers();
+        let prepared = self.prepare(commit).map_err(|error| format!("{error:#}"));
+        for job in self.run_jobs(commit, &prepared)? {
+            record.steps.extend(job.steps);
+            record.images.push(job.image);
+        }
 
         record.duration_ms = milliseconds(started.elapsed());
-        self.set_status(&mut record, outcome);
-        if let Err(error) = cleanup {
-            report::warn(&format!(
-                "containers may be left behind, `touchstone-ci clean` removes them: {error:#}"
-            ));
-        }
-        log.note(&report::run_finished(&record))?;
-        self.store.save(&record)?;
-        report::say(&report::run_finished(&record));
+        record.status = Status::overall(record.images.iter().map(|image| image.status));
+        record.error = record.images.iter().find_map(|image| image.error.clone());
+        self.store.finish_run(&record)?;
+        self.progress.show(Event::RunFinished(&record));
         Ok(record)
     }
 
-    fn set_status(&self, record: &mut RunRecord, outcome: Result<Status>) {
-        record.status = match outcome {
-            Ok(status) => status,
-            Err(_) if self.stop.is_raised() => Status::Interrupted,
-            Err(error) => {
-                record.error = Some(format!("{error:#}"));
-                Status::Error
-            }
-        };
+    fn prepare(&self, commit: &CommitId) -> Result<Prepared> {
+        let work = self.store.create_work_dir(commit)?;
+        self.repository.export(commit, &work.source(), &work.index(), self.stop)?;
+        let is_needed = self.config.steps.iter().any(|step| !step.changed.is_empty());
+        let changed_files = is_needed.then(|| self.repository.changed_files(commit)).transpose()?;
+        Ok(Prepared { work, changed_files })
     }
 
-    fn export_and_run(&self, record: &mut RunRecord, log: &mut RunLog) -> Result<Status> {
-        let work = self.store.create_work_dir()?;
-        self.repository.export(&record.commit, &work.source(), &work.index(), self.stop)?;
-        let container = self.runner.start(&work.source(), log)?;
-        self.run_steps(&container, record, log)
-    }
-
-    fn run_steps(&self, container: &ContainerId, record: &mut RunRecord, log: &mut RunLog) -> Result<Status> {
-        for step in &self.config.steps {
-            if self.stop.is_raised() {
-                return Ok(Status::Interrupted);
-            }
-            let result = self.run_step(container, step, log)?;
-            let status = result.status;
-            record.steps.push(result);
-            if status != Status::Passed {
-                return Ok(status);
-            }
-        }
-        Ok(Status::Passed)
-    }
-
-    fn run_step(&self, container: &ContainerId, step: &Step, log: &mut RunLog) -> Result<StepRecord> {
-        log.note(&format!("step: {}", step.name))?;
-        report::say(&format!("  {}: running", step.name));
-        let started = Instant::now();
-        let ending = self.runner.run_step(container, &step.run, log)?;
-        let (status, exit_code) = match ending {
-            StepEnding::Passed => (Status::Passed, Some(0)),
-            StepEnding::Failed { exit_code } => (Status::Failed, Some(exit_code)),
-            StepEnding::TimedOut => (Status::TimedOut, None),
-            StepEnding::Interrupted => (Status::Interrupted, None),
-        };
-        let duration_ms = milliseconds(started.elapsed());
-        let result = StepRecord { name: step.name.clone(), status, exit_code, duration_ms };
-        log.note(&report::step_finished(&result))?;
-        report::say(&format!("  {}", report::step_finished(&result)));
-        Ok(result)
+    fn run_jobs(&self, commit: &CommitId, prepared: &Result<Prepared, String>) -> Result<Vec<JobRecord>> {
+        let images = &self.config.images;
+        let extra_slots: Vec<_> = (1..images.len()).map_while(|_| self.slots.try_take()).collect();
+        let jobs: Vec<_> = images.iter().enumerate().collect();
+        let records = parallel::map(jobs, 1 + extra_slots.len(), |(index, image)| {
+            let prepared = prepared.as_ref().map_err(|error| anyhow!(error.clone()));
+            let job = Job { name: format!("{commit}/{index}"), image };
+            JobRun { pipeline: self, commit, index, job }.run(prepared)
+        });
+        records.into_iter().collect()
     }
 }
 

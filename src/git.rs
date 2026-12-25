@@ -126,6 +126,16 @@ impl Repository {
         Ok(String::from_utf8_lossy(&subject).trim().to_owned())
     }
 
+    /// Files that differ from the first parent, or all files of a commit without a parent.
+    pub fn changed_files(&self, commit: &CommitId) -> Result<Vec<String>> {
+        let mut command = git(&self.path);
+        command.args(["diff-tree", "-r", "-z", "--root", "--no-commit-id", "--name-only", "--no-renames"]);
+        command.args(["--diff-merges=first-parent", commit.as_str()]);
+        let output = process::run_captured(command, &query_supervision(&StopFlag::never()))?;
+        let names = output.split(|byte| *byte == 0).filter(|name| !name.is_empty());
+        Ok(names.map(|name| String::from_utf8_lossy(name).into_owned()).collect())
+    }
+
     /// Writes the files of `commit` to the new directory `target`, using `index` as a scratch index.
     /// Unlike `git archive`, this does not leave out files marked `export-ignore`.
     pub fn export(&self, commit: &CommitId, target: &Path, index: &Path, stop: &StopFlag) -> Result<()> {

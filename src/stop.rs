@@ -27,8 +27,6 @@ impl StopFlag {
         Self::default()
     }
 
-    /// What a signal does, for tests.
-    #[cfg(test)]
     pub fn raise(&self) {
         self.0.store(true, Ordering::SeqCst);
     }

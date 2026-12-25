@@ -1,11 +1,15 @@
 //! Text for people: progress lines, the run list and log output.
 
-use crate::store::{RunRecord, Status, StepRecord};
+use crate::store::{ImageRecord, RunRecord, Status, StepRecord};
 use anyhow::Result;
 use std::io::{self, ErrorKind, Write};
 
 /// A program that never ends its line must not fill the memory.
 const MAX_LIVE_LINE_BYTES: usize = 64 * 1024;
+/// Marks the lines of a log that do not come from a step.
+pub const NOTE_PREFIX: &str = "[touchstone-ci]";
+const COLOR_NOTE: &str = "\u{1b}[36m";
+const COLOR_RESET: &str = "\u{1b}[0m";
 const SECONDS_PER_MINUTE: u64 = 60;
 const SECONDS_PER_HOUR: u64 = 60 * SECONDS_PER_MINUTE;
 const SECONDS_PER_DAY: u64 = 24 * SECONDS_PER_HOUR;
@@ -52,7 +56,11 @@ impl LiveOutput {
 
 /// Prints a whole answer. `touchstone-ci log | head` closing the pipe early is not an error.
 pub fn print(text: &str) -> Result<()> {
-    match io::stdout().write_all(printable(text).as_bytes()) {
+    write_answer(&printable(text))
+}
+
+fn write_answer(text: &str) -> Result<()> {
+    match io::stdout().write_all(text.as_bytes()) {
         Err(error) if error.kind() != ErrorKind::BrokenPipe => Err(error.into()),
         _ => Ok(()),
     }
@@ -60,8 +68,55 @@ pub fn print(text: &str) -> Result<()> {
 
 /// Commit subjects and test output are not trusted: control characters could rewrite the terminal.
 fn printable(text: &str) -> String {
-    let text = text.replace("\r\n", "\n");
-    text.chars().map(|c| if c.is_control() && !matches!(c, '\n' | '\t') { '\u{fffd}' } else { c }).collect()
+    text.replace("\r\n", "\n").chars().map(printable_char).collect()
+}
+
+fn printable_char(character: char) -> char {
+    let is_harmless = !character.is_control() || matches!(character, '\n' | '\t');
+    if is_harmless { character } else { '\u{fffd}' }
+}
+
+/// Prints a log with the colors of the test output and colored notes.
+pub fn print_colored(log: &str) -> Result<()> {
+    write_answer(&colored(log))
+}
+
+fn colored(log: &str) -> String {
+    let mut text = String::new();
+    for line in log.replace("\r\n", "\n").split_inclusive('\n') {
+        if line.starts_with(NOTE_PREFIX) {
+            let content = printable(line.trim_end_matches('\n'));
+            text += &format!("{COLOR_RESET}{COLOR_NOTE}{content}{COLOR_RESET}\n");
+        } else {
+            text += &with_colors_only(line);
+        }
+    }
+    text + COLOR_RESET
+}
+
+/// Color codes only change the look of the text after them. Every other control sequence could
+/// move the cursor or talk to the terminal.
+fn with_colors_only(line: &str) -> String {
+    let mut text = String::new();
+    let mut rest = line;
+    while let Some(character) = rest.chars().next() {
+        let length = color_code_length(rest).unwrap_or(0);
+        if length > 0 {
+            text += &rest[..length];
+            rest = &rest[length..];
+        } else {
+            text.push(printable_char(character));
+            rest = &rest[character.len_utf8()..];
+        }
+    }
+    text
+}
+
+/// `ESC [`, digits and semicolons, `m`.
+fn color_code_length(text: &str) -> Option<usize> {
+    let parameters = text.strip_prefix("\u{1b}[")?;
+    let end = parameters.find(|c: char| !c.is_ascii_digit() && c != ';')?;
+    parameters[end..].starts_with('m').then_some("\u{1b}[".len() + end + 1)
 }
 
 pub fn run_started(record: &RunRecord) -> String {
@@ -69,11 +124,31 @@ pub fn run_started(record: &RunRecord) -> String {
 }
 
 pub fn run_finished(record: &RunRecord) -> String {
-    let summary = format!("result: {} in {}", record.status.name(), duration(record.duration_ms));
-    match &record.error {
+    result_line(record.status, record.duration_ms, record.error.as_deref())
+}
+
+/// The same line for one image, which is the last line of its log.
+pub fn image_finished(image: &ImageRecord) -> String {
+    result_line(image.status, image.duration_ms, image.error.as_deref())
+}
+
+fn result_line(status: Status, duration_ms: u64, error: Option<&str>) -> String {
+    let summary = format!("result: {} in {}", status.name(), duration(duration_ms));
+    match error {
         Some(error) => format!("{summary}: {error}"),
         None => summary,
     }
+}
+
+/// One more line per image, or nothing if there is only one.
+pub fn image_summary(record: &RunRecord) -> String {
+    if !record.has_several_images() {
+        return String::new();
+    }
+    let line = |image: &ImageRecord| {
+        format!("\n  {}: {} in {}", image.image, image.status.name(), duration(image.duration_ms))
+    };
+    record.images.iter().map(line).collect()
 }
 
 pub fn run_status(record: &RunRecord) -> String {
@@ -81,10 +156,13 @@ pub fn run_status(record: &RunRecord) -> String {
         Status::Running => "result: running".to_owned(),
         _ => run_finished(record),
     };
-    format!("{}{}\n{result}\n", run_started(record), stopped_at(record))
+    format!("{}{}\n{result}{}\n", run_started(record), stopped_at(record), image_summary(record))
 }
 
 pub fn step_finished(step: &StepRecord) -> String {
+    if step.status == Status::Skipped {
+        return format!("{}: skipped, nothing it cares about has changed", step.name);
+    }
     let summary = format!("{}: {} in {}", step.name, step.status.name(), duration(step.duration_ms));
     match step.exit_code {
         Some(code) if step.status == Status::Failed => format!("{summary} (exit code {code})"),
@@ -120,11 +198,16 @@ fn run_time(record: &RunRecord) -> String {
 }
 
 fn stopped_at(record: &RunRecord) -> String {
-    let unsuccessful = record.steps.iter().find(|step| step.status != Status::Passed);
-    unsuccessful.map_or_else(String::new, |step| format!(" [step: {}]", step.name))
+    let Some(step) = record.steps.iter().find(|step| !step.status.is_fine()) else {
+        return String::new();
+    };
+    match &step.image {
+        Some(image) if record.has_several_images() => format!(" [step: {} in {image}]", step.name),
+        _ => format!(" [step: {}]", step.name),
+    }
 }
 
-fn duration(milliseconds: u64) -> String {
+pub fn duration(milliseconds: u64) -> String {
     let seconds = milliseconds / 1000;
     if seconds < SECONDS_PER_MINUTE {
         format!("{seconds}.{}s", milliseconds % 1000 / 100)

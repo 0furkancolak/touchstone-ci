@@ -2,7 +2,7 @@ use super::*;
 
 fn arguments(config: &str) -> String {
     let config = Config::parse(&format!("{config}\n[[steps]]\nname = 'a'\nrun = 'b'")).unwrap();
-    let command = create_command(&config, &[], "touchstone-ci.owner=/repo");
+    let command = create_command(&config, &[], &config.images[0], &["touchstone-ci.owner=/repo".to_owned()]);
     command.get_args().map(|argument| argument.to_str().unwrap()).collect::<Vec<_>>().join(" ")
 }
 

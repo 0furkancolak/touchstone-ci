@@ -7,7 +7,10 @@ const QUICK: RetryPolicy = RetryPolicy { retries: 2, first_wait: Duration::from_
 fn test_one_commit(script: &str, retry: RetryPolicy) -> (Status, usize) {
     let fixture = Fixture::with_steps(&[script]);
     let commit = fixture.commit_file("content");
-    let record = Tester { pipeline: fixture.pipeline(), retry, notifier: None }.test(&commit).unwrap();
+    let record = Tester { pipeline: fixture.pipeline(), retry, notifier: None, keep: None }
+        .test(&commit)
+        .unwrap()
+        .unwrap();
     (record.status, fixture.runner.scripts.borrow().len())
 }
 
@@ -37,8 +40,23 @@ fn stop_ends_the_wait() {
         std::thread::sleep(Duration::from_millis(300));
         stop.raise();
     });
-    let record =
-        Tester { pipeline: fixture.pipeline(), retry: endless, notifier: None }.test(&commit).unwrap();
+    let record = Tester { pipeline: fixture.pipeline(), retry: endless, notifier: None, keep: None }
+        .test(&commit)
+        .unwrap()
+        .unwrap();
     assert_eq!(record.status, Status::Error);
     stopper.join().unwrap();
+}
+
+#[test]
+fn old_results_are_deleted_after_a_run() {
+    let fixture = Fixture::with_steps(&["pass"]);
+    let tester =
+        Tester { pipeline: fixture.pipeline(), retry: RetryPolicy::NEVER, notifier: None, keep: Some(2) };
+    for content in ["one", "two", "three"] {
+        tester.test(&fixture.commit_file(content)).unwrap();
+        std::thread::sleep(Duration::from_millis(3));
+    }
+    let left: Vec<_> = fixture.store.runs().unwrap().into_iter().map(|run| run.unwrap().subject).collect();
+    assert_eq!(left, ["three", "two"]);
 }

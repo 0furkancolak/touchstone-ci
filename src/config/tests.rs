@@ -69,3 +69,29 @@ fn names_the_missing_file() {
     let error = Config::load(Path::new("/nonexistent/touchstone-ci.toml")).unwrap_err();
     assert!(error.to_string().contains("/nonexistent/touchstone-ci.toml"));
 }
+
+#[test]
+fn one_or_several_images_can_be_given() {
+    let images = |text: &str| Config::parse(&format!("{text}\n{STEP}")).unwrap().images;
+    assert_eq!(images("image = 'a'"), ["a"]);
+    assert_eq!(images("images = ['a', 'b']"), ["a", "b"]);
+    for (text, reason) in [
+        ("", "is needed"),
+        ("images = []", "is needed"),
+        ("image = 'a'\nimages = ['b']", "not both"),
+        ("images = ['a', 'a']", "twice"),
+        ("images = ['a', '--privileged']", "not an image name"),
+    ] {
+        assert!(error_of(&format!("{text}\n{STEP}")).contains(reason), "{text}");
+    }
+}
+
+#[test]
+fn rejects_paths_outside_the_repository() {
+    for field in ["changed", "artifacts"] {
+        for path in ["/etc", "../x", "a/../../x", "", ".", "a\\nb"] {
+            let error = error_of(&format!("image = 'a'\n{STEP}{field} = [\"{path}\"]"));
+            assert!(error.contains("not a relative path"), "{field} {path}: {error}");
+        }
+    }
+}

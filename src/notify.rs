@@ -2,7 +2,6 @@
 
 use crate::local::NotifySettings;
 use crate::process::{self, Ending, Supervision};
-use crate::report;
 use crate::stop::StopFlag;
 use crate::store::RunRecord;
 use anyhow::{Result, bail};
@@ -18,21 +17,14 @@ pub struct Notifier<'a> {
 }
 
 impl Notifier<'_> {
-    /// A problem is only shown: it says nothing about the tested commit.
-    pub fn send(&self, record: &RunRecord) {
-        if let Err(error) = self.run_command(record) {
-            report::warn(&format!("the notify command {error:#}"));
-        }
-    }
-
-    fn run_command(&self, record: &RunRecord) -> Result<()> {
+    pub fn send(&self, record: &RunRecord) -> Result<()> {
         let supervision =
             Supervision { timeout: Duration::from_secs(self.settings.timeout_seconds), stop: self.stop };
         match process::run_unread(self.command(record), &supervision)? {
             Ending::Exited(status) if status.success() => Ok(()),
             Ending::Exited(status) => bail!("failed ({status})"),
             Ending::TimedOut => bail!("did not finish in {} s", self.settings.timeout_seconds),
-            Ending::Stopped => bail!("was interrupted"),
+            Ending::Stopped | Ending::GuardViolated => bail!("was interrupted"),
         }
     }
 

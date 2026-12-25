@@ -1,4 +1,5 @@
-//! Settings that reach the host: a command to run and directories to show to the container.
+//! Settings that reach the host: a command to run, directories to show to the container, and how
+//! much of the machine to use.
 //!
 //! They live in `.git/touchstone-ci/local.toml`, because git never writes there. The step file is
 //! part of the repository, so a pull or a checkout could change it.
@@ -12,6 +13,7 @@ use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf};
 
 const FILE_NAME: &str = "local.toml";
+pub const JOBS_RANGE: RangeInclusive<usize> = 1..=64;
 const NOTIFY_SECONDS_RANGE: RangeInclusive<u64> = 1..=300;
 
 /// Would let a step control docker, and with it the host, or read keys.
@@ -21,6 +23,10 @@ const PRIVATE_HOME_DIRS: [&str; 6] = [".docker", ".colima", ".orbstack", ".ssh",
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LocalSettings {
+    /// How many containers may run at once.
+    pub jobs: Option<usize>,
+    /// Delete older results after every run, so that this many are left.
+    pub keep: Option<usize>,
     pub notify: Option<NotifySettings>,
     #[serde(default, rename = "cache")]
     pub caches: Vec<Cache>,
@@ -64,6 +70,10 @@ impl LocalSettings {
             ensure!(!notify.run.contains('\0'), "`notify.run` contains a NUL character");
             check_range("notify.timeout_seconds", notify.timeout_seconds, NOTIFY_SECONDS_RANGE)?;
         }
+        if let Some(jobs) = settings.jobs {
+            check_range("jobs", jobs, JOBS_RANGE)?;
+        }
+        ensure!(settings.keep != Some(0), "`keep` is 0, but at least one result has to stay");
         for cache in &mut settings.caches {
             check_target(&cache.target)?;
             cache.source = checked_source(&cache.source)?;

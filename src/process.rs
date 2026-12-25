@@ -23,34 +23,69 @@ pub enum Ending {
     Exited(ExitStatus),
     TimedOut,
     Stopped,
+    /// Only with a [`Guard`].
+    GuardViolated,
 }
 
 type Sink<'a> = &'a mut (dyn Write + Send);
 
+/// A condition that ends a running child, checked now and then and once at its end.
+pub struct Guard<'a> {
+    pub interval: Duration,
+    pub is_violated: &'a (dyn Fn() -> bool + Sync),
+}
+
 /// Sends stdout and stderr to the same log, in the order they were written
 /// by the command itself.
-pub fn run_logged(mut command: Command, supervision: &Supervision, log: Sink) -> Result<Ending> {
+pub fn run_logged(command: Command, supervision: &Supervision, log: Sink) -> Result<Ending> {
+    run_guarded(command, supervision, None, log)
+}
+
+/// Like [`run_logged`], with one more reason to end the child.
+pub fn run_guarded(
+    mut command: Command,
+    supervision: &Supervision,
+    guard: Option<Guard>,
+    log: Sink,
+) -> Result<Ending> {
     let (reader, writer) = io::pipe()?;
     command.stdout(writer.try_clone()?).stderr(writer);
-    supervise(command, supervision, vec![(reader, log)])
+    supervise(command, supervision, guard, vec![(reader, log)])
 }
 
 /// Leaves the output where the caller of this function sent it.
 pub fn run_unread(command: Command, supervision: &Supervision) -> Result<Ending> {
-    supervise(command, supervision, Vec::new())
+    supervise(command, supervision, None, Vec::new())
 }
 
 /// Returns stdout, or an error that carries stderr if the command does not succeed.
 pub fn run_captured(command: Command, supervision: &Supervision) -> Result<Vec<u8>> {
     let name = describe(&command);
     let output = capture(command, supervision).with_context(|| format!("cannot run `{name}`"))?;
-    match output.ending {
-        Ending::Exited(status) if status.success() => Ok(output.stdout),
+    check_success(&name, &output.ending, &output.stderr, supervision)?;
+    Ok(output.stdout)
+}
+
+/// Sends stdout to `target`, with the same errors as [`run_captured`].
+pub fn run_to_writer(mut command: Command, supervision: &Supervision, target: Sink) -> Result<()> {
+    let name = describe(&command);
+    let (stdout_reader, stdout_writer) = io::pipe()?;
+    let (stderr_reader, stderr_writer) = io::pipe()?;
+    command.stdout(stdout_writer).stderr(stderr_writer);
+    let mut stderr = BoundedBuffer::default();
+    let ending =
+        supervise(command, supervision, None, vec![(stdout_reader, target), (stderr_reader, &mut stderr)])?;
+    check_success(&name, &ending, &stderr.0, supervision)
+}
+
+fn check_success(name: &str, ending: &Ending, stderr: &[u8], supervision: &Supervision) -> Result<()> {
+    match ending {
+        Ending::Exited(status) if status.success() => Ok(()),
         Ending::Exited(status) => {
-            bail!("`{name}` failed ({status}): {}", String::from_utf8_lossy(&output.stderr).trim())
+            bail!("`{name}` failed ({status}): {}", String::from_utf8_lossy(stderr).trim())
         }
         Ending::TimedOut => bail!("`{name}` did not finish in {} s", supervision.timeout.as_secs()),
-        Ending::Stopped => bail!("`{name}` was interrupted"),
+        Ending::Stopped | Ending::GuardViolated => bail!("`{name}` was interrupted"),
     }
 }
 
@@ -66,8 +101,12 @@ pub fn capture(mut command: Command, supervision: &Supervision) -> Result<Captur
     command.stdout(stdout_writer).stderr(stderr_writer);
     let mut stdout = BoundedBuffer::default();
     let mut stderr = BoundedBuffer::default();
-    let ending =
-        supervise(command, supervision, vec![(stdout_reader, &mut stdout), (stderr_reader, &mut stderr)])?;
+    let ending = supervise(
+        command,
+        supervision,
+        None,
+        vec![(stdout_reader, &mut stdout), (stderr_reader, &mut stderr)],
+    )?;
     Ok(Captured { ending, stdout: stdout.0, stderr: stderr.0 })
 }
 
@@ -81,6 +120,7 @@ fn describe(command: &Command) -> String {
 fn supervise(
     mut command: Command,
     supervision: &Supervision,
+    guard: Option<Guard>,
     streams: Vec<(PipeReader, Sink)>,
 ) -> Result<Ending> {
     // A separate process group keeps the terminal's Ctrl-C away from the child, so that
@@ -95,7 +135,7 @@ fn supervise(
             .into_iter()
             .map(|(mut reader, sink)| scope.spawn(move || io::copy(&mut reader, sink)))
             .collect();
-        let ending = wait_for_end(&mut child, supervision);
+        let ending = wait_for_end(&mut child, supervision, guard);
         for copy in copies {
             copy.join().expect("copying output does not panic").context("cannot keep the output")?;
         }
@@ -103,11 +143,22 @@ fn supervise(
     })
 }
 
-fn wait_for_end(child: &mut Child, supervision: &Supervision) -> Result<Ending> {
+fn wait_for_end(child: &mut Child, supervision: &Supervision, guard: Option<Guard>) -> Result<Ending> {
     let started = Instant::now();
+    let mut last_check = started;
     loop {
         if let Some(status) = child.try_wait()? {
-            return Ok(Ending::Exited(status));
+            let is_violated = guard.is_some_and(|guard| (guard.is_violated)());
+            return Ok(if is_violated { Ending::GuardViolated } else { Ending::Exited(status) });
+        }
+        if let Some(guard) = &guard
+            && last_check.elapsed() >= guard.interval
+        {
+            if (guard.is_violated)() {
+                kill_group(child)?;
+                return Ok(Ending::GuardViolated);
+            }
+            last_check = Instant::now();
         }
         if supervision.stop.is_raised() {
             kill_group(child)?;

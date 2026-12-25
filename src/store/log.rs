@@ -1,4 +1,4 @@
-use crate::report::{self, LiveOutput};
+use crate::report::{self, LiveOutput, NOTE_PREFIX};
 use anyhow::{Context, Result};
 use std::fs::File;
 use std::io::{self, Write};
@@ -37,7 +37,7 @@ impl RunLog {
             writeln!(self.file)?;
             self.at_line_start = true;
         }
-        writeln!(self.file, "[touchstone-ci] {text}")
+        writeln!(self.file, "{NOTE_PREFIX} {text}")
     }
 
     fn mark_truncated(&mut self) -> io::Result<()> {

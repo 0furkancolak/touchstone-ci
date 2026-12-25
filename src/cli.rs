@@ -1,3 +1,5 @@
+use crate::config::check_range;
+use crate::local::JOBS_RANGE;
 use clap::{Args, Parser, Subcommand};
 use std::num::NonZeroUsize;
 use std::path::PathBuf;
@@ -26,6 +28,25 @@ pub enum Action {
         /// Also show the output of the steps while they run
         #[arg(long)]
         follow: bool,
+        #[command(flatten)]
+        jobs: JobsArgument,
+    },
+    /// Test the newest commits again that did not pass, oldest first
+    Rerun {
+        /// How many of them at most
+        #[arg(long, default_value = "10")]
+        limit: NonZeroUsize,
+        #[command(flatten)]
+        config: ConfigArgument,
+        #[command(flatten)]
+        jobs: JobsArgument,
+    },
+    /// Write a step file that fits the project, unless there is one
+    Init,
+    /// Check the step file and the local settings without running anything
+    Check {
+        #[command(flatten)]
+        config: ConfigArgument,
     },
     /// List past runs, newest first
     List {
@@ -39,12 +60,17 @@ pub enum Action {
     Log {
         #[arg(default_value = "HEAD")]
         commit: String,
+        /// Keep the colors of the test output and color the notes
+        #[arg(long)]
+        color: bool,
     },
     /// Print the result of a commit and exit with 0 (passed), 1 (failed), 2 (error) or 3 (no result)
     Status {
         #[arg(default_value = "HEAD")]
         commit: String,
     },
+    /// Show how long steps take, how often they pass and which ones are flaky
+    Stats,
     /// Delete the results and logs of old runs
     Prune {
         /// How many of the newest runs to keep
@@ -76,7 +102,22 @@ pub struct WatchArguments {
     #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u64).range(1..=300))]
     pub retry_wait: u64,
     #[command(flatten)]
+    pub jobs: JobsArgument,
+    #[command(flatten)]
     pub config: ConfigArgument,
+}
+
+#[derive(Args, Clone, Copy)]
+pub struct JobsArgument {
+    /// How many containers may run at once [default: `jobs` in the local settings, or 1]
+    #[arg(long, value_parser = parse_jobs)]
+    pub jobs: Option<usize>,
+}
+
+fn parse_jobs(text: &str) -> anyhow::Result<usize> {
+    let jobs = text.parse()?;
+    check_range("jobs", jobs, JOBS_RANGE)?;
+    Ok(jobs)
 }
 
 #[derive(Args)]

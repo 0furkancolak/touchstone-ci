@@ -1,16 +1,21 @@
-//! Finds the commits that arrived on the watched branches and hands them over in order.
+//! Finds the commits that arrived on the watched branches and hands them over, oldest first.
 
 use crate::container::ContainerRunner;
 use crate::git::CommitId;
-use crate::report;
+use crate::parallel::{self, Claims};
+use crate::progress::Event;
 use crate::tester::Tester;
 use anyhow::Result;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 pub struct Watcher<'a, R> {
     pub tester: Tester<'a, R>,
     pub branches: Vec<String>,
     pub backlog: Backlog,
+    /// How many commits of a branch are taken on at once.
+    pub workers: usize,
+    pub claims: Claims,
 }
 
 /// What to do when several commits arrive at once.
@@ -27,19 +32,30 @@ pub enum BranchState {
 }
 
 impl<R: ContainerRunner> Watcher<'_, R> {
-    /// Returns when the stop flag is raised.
+    /// Returns when the stop flag is raised. Each branch has its own thread, so that a slow
+    /// commit on one of them does not hide new commits on another.
     pub fn run(&self, interval: Duration) -> Result<()> {
-        let stop = self.tester.pipeline.stop;
-        let mut previous = vec![BranchState::Present; self.branches.len()];
-        while !stop.is_raised() {
-            for (branch, previous) in self.branches.iter().zip(&mut previous) {
-                let state = self.poll(branch)?;
-                if state == BranchState::Missing && *previous == BranchState::Present {
-                    report::warn(&format!("branch `{branch}` does not exist now, waiting for it"));
-                }
-                *previous = state;
+        let branches = self.branches.iter().collect();
+        let ended = parallel::map(branches, self.branches.len(), |branch: &String| {
+            let result = self.watch_branch(branch, interval);
+            if result.is_err() {
+                // Without this the other branches would go on and the error would never be shown.
+                self.tester.pipeline.stop.raise();
             }
-            stop.sleep(interval);
+            result
+        });
+        ended.into_iter().collect()
+    }
+
+    fn watch_branch(&self, branch: &str, interval: Duration) -> Result<()> {
+        let mut previous = BranchState::Present;
+        while !self.tester.pipeline.stop.is_raised() {
+            let state = self.poll(branch)?;
+            if state == BranchState::Missing && previous == BranchState::Present {
+                self.warn(format!("branch `{branch}` does not exist now, waiting for it"));
+            }
+            previous = state;
+            self.tester.pipeline.stop.sleep(interval);
         }
         Ok(())
     }
@@ -62,25 +78,38 @@ impl<R: ContainerRunner> Watcher<'_, R> {
     fn test_new_commits(&self, branch: &str, seen: &CommitId, tip: &CommitId) -> Result<()> {
         let mut commits = self.commits_since(branch, seen, tip)?;
         if commits.len() > 1 && self.backlog == Backlog::TestNewest {
-            report::say(&format!("{branch}: {} new commits, testing only the newest", commits.len()));
+            let message = format!("{branch}: {} new commits, testing only the newest", commits.len());
+            self.tester.pipeline.progress.show(Event::Message(message));
             commits = vec![tip.clone()];
         }
-        for commit in commits {
-            if !self.tester.pipeline.store.has_final_result(&commit) {
-                self.test_unless_deleted(&commit)?;
-            }
-            if self.tester.pipeline.stop.is_raised() {
-                return Ok(());
-            }
+        let waiting = AtomicUsize::new(commits.len());
+        self.tester.pipeline.progress.show(Event::Waiting { branch, commits: commits.len() });
+        let tested = parallel::map(commits, self.workers, |commit| {
+            let result = self.test_if_new(&commit);
+            let commits = waiting.fetch_sub(1, Ordering::SeqCst) - 1;
+            self.tester.pipeline.progress.show(Event::Waiting { branch, commits });
+            result
+        });
+        tested.into_iter().collect::<Result<()>>()?;
+        if self.tester.pipeline.stop.is_raised() { Ok(()) } else { self.remember(branch, tip) }
+    }
+
+    /// Another branch may be testing the same commit right now. Then its result counts for both.
+    fn test_if_new(&self, commit: &CommitId) -> Result<()> {
+        let Some(_claim) = self.claims.claim(commit, self.tester.pipeline.stop) else {
+            return Ok(());
+        };
+        if self.tester.pipeline.store.has_final_result(commit) {
+            return Ok(());
         }
-        self.remember(branch, tip)
+        self.test_unless_deleted(commit)
     }
 
     fn commits_since(&self, branch: &str, seen: &CommitId, tip: &CommitId) -> Result<Vec<CommitId>> {
         if self.exists(seen)? {
             return self.tester.pipeline.repository.new_commits(seen, tip);
         }
-        report::warn(&format!(
+        self.warn(format!(
             "the last seen commit {} was deleted from the repository, only the tip of `{}` is tested",
             seen.short(),
             branch
@@ -94,11 +123,15 @@ impl<R: ContainerRunner> Watcher<'_, R> {
             Ok(_) => Ok(()),
             // Looked up only after the failure, because the commit can vanish at any moment before it.
             Err(_) if !self.exists(commit)? => {
-                report::warn(&format!("commit {} was deleted before its test, skipped", commit.short()));
+                self.warn(format!("commit {} was deleted before its test, skipped", commit.short()));
                 Ok(())
             }
             Err(error) => Err(error),
         }
+    }
+
+    fn warn(&self, message: String) {
+        self.tester.pipeline.progress.show(Event::Warning(message));
     }
 
     fn exists(&self, commit: &CommitId) -> Result<bool> {

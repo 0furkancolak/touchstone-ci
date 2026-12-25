@@ -109,3 +109,29 @@ fn export_ignores_a_sparse_checkout() {
     assert!(!files.path().join("hidden/file.txt").exists());
     assert!(export(&files, &commit).join("hidden/file.txt").exists());
 }
+
+#[test]
+fn changed_files_compare_with_the_first_parent() {
+    let files = TestRepository::new();
+    files.write("kept.txt", "1");
+    let first = commit_id(&files.commit("first files"));
+    files.git(&["checkout", "--quiet", "-b", "side"]);
+    files.write("yeni dosya ğ.txt", "1");
+    files.commit("on side");
+    files.git(&["checkout", "--quiet", "main"]);
+    files.commit("on main");
+    files.git(&["merge", "--quiet", "--no-edit", "side"]);
+    let merge = commit_id(&files.git(&["rev-parse", "HEAD"]));
+    let repository = open(&files);
+    assert_eq!(repository.changed_files(&first).unwrap(), ["kept.txt"]);
+    assert_eq!(repository.changed_files(&merge).unwrap(), ["yeni dosya ğ.txt"]);
+}
+
+#[test]
+fn first_commit_changes_all_its_files() {
+    let files = TestRepository::new();
+    files.write("a.txt", "1");
+    files.git(&["checkout", "--quiet", "--orphan", "fresh"]);
+    let root = commit_id(&files.commit("root"));
+    assert_eq!(open(&files).changed_files(&root).unwrap(), ["a.txt"]);
+}

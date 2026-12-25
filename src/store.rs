@@ -5,15 +5,20 @@
 //! records.lock            held for a moment while runs are started or deleted
 //! local.toml              written by the user, see the module `local`
 //! last-seen.toml          branch name = commit up to which everything was tested
+//! history.jsonl           steps of all finished tests, see the module `history`
 //! runs/<commit>/result.toml
-//! runs/<commit>/log.txt
-//! work/                   exported files of the commit under test
+//! runs/<commit>/log.txt   log-2.txt and so on for further images
+//! runs/<commit>/artifacts the same
+//! work/<commit>           exported files of a commit under test
 //! ```
 
+mod history;
 mod log;
 
+pub use history::HistoryEntry;
 pub use log::{RunLog, StepOutput};
 
+use crate::config::MAX_IMAGES;
 use crate::git::{CommitId, Repository};
 use anyhow::{Context, Result, bail, ensure};
 use serde::de::DeserializeOwned;
@@ -36,11 +41,20 @@ pub enum Status {
     Failed,
     TimedOut,
     Interrupted,
+    /// Only for steps whose files did not change.
+    Skipped,
     /// The steps could not be run, for example because docker refused the container.
     Error,
 }
 
 impl Status {
+    /// One status for several. A failed test is certain and is not hidden by a docker problem.
+    pub fn overall(statuses: impl Iterator<Item = Self>) -> Self {
+        let statuses: Vec<_> = statuses.collect();
+        let by_importance = [Self::Interrupted, Self::Failed, Self::TimedOut, Self::Error];
+        by_importance.into_iter().find(|status| statuses.contains(status)).unwrap_or(Self::Passed)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Running => "running",
@@ -48,8 +62,14 @@ impl Status {
             Self::Failed => "failed",
             Self::TimedOut => "timed out",
             Self::Interrupted => "interrupted",
+            Self::Skipped => "skipped",
             Self::Error => "error",
         }
+    }
+
+    /// Whether the steps after this one can go on.
+    pub fn is_fine(self) -> bool {
+        matches!(self, Self::Passed | Self::Skipped)
     }
 
     /// Whether the commit needs no further test when watching resumes.
@@ -69,11 +89,31 @@ pub struct RunRecord {
     pub error: Option<String>,
     #[serde(default)]
     pub steps: Vec<StepRecord>,
+    /// Empty in results that were written before there could be several images.
+    #[serde(default)]
+    pub images: Vec<ImageRecord>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ImageRecord {
+    pub image: String,
+    pub status: Status,
+    pub duration_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// The part of a run that happened in one image.
+pub struct JobRecord {
+    pub image: ImageRecord,
+    pub steps: Vec<StepRecord>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct StepRecord {
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     pub status: Status,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
@@ -81,6 +121,10 @@ pub struct StepRecord {
 }
 
 impl RunRecord {
+    pub fn has_several_images(&self) -> bool {
+        self.images.len() > 1
+    }
+
     fn started_now(commit: &CommitId, subject: String) -> Self {
         Self {
             commit: commit.clone(),
@@ -90,6 +134,7 @@ impl RunRecord {
             duration_ms: 0,
             error: None,
             steps: Vec::new(),
+            images: Vec::new(),
         }
     }
 }
@@ -157,22 +202,31 @@ impl Store {
         Ok(())
     }
 
-    /// Starts the record and the log of a commit, replacing those of an earlier run.
-    pub fn begin_run(
+    /// Starts the record of a commit and deletes everything of an earlier run.
+    pub fn begin_run(&self, commit: &CommitId, subject: String) -> Result<RunRecord> {
+        let record = RunRecord::started_now(commit, subject);
+        let _no_pruning = self.lock_records()?;
+        remove_dir_if_present(&self.run_dir(commit))?;
+        fs::create_dir_all(self.run_dir(commit))?;
+        self.save(&record)?;
+        Ok(record)
+    }
+
+    /// `index` is the position of the image in the step file.
+    pub fn create_log(
         &self,
         commit: &CommitId,
-        subject: String,
-        log_bytes: u64,
+        index: usize,
+        bytes: u64,
         output: StepOutput,
-    ) -> Result<(RunRecord, RunLog)> {
-        let record = RunRecord::started_now(commit, subject);
-        {
-            let _no_pruning = self.lock_records()?;
-            fs::create_dir_all(self.run_dir(commit))?;
-            self.save(&record)?;
-        }
-        let log = RunLog::create(&self.log_path(commit), log_bytes, output)?;
-        Ok((record, log))
+    ) -> Result<RunLog> {
+        RunLog::create(&self.run_dir(commit).join(numbered("log", index, ".txt")), bytes, output)
+    }
+
+    /// Keeps the result and, if the tests gave a verdict, a line in the history.
+    pub fn finish_run(&self, record: &RunRecord) -> Result<()> {
+        self.save(record)?;
+        if record.status.is_final() { self.append_history(record) } else { Ok(()) }
     }
 
     pub fn save(&self, record: &RunRecord) -> Result<()> {
@@ -237,15 +291,21 @@ impl Store {
         Ok(matches.pop())
     }
 
-    pub fn log_path(&self, commit: &CommitId) -> PathBuf {
-        self.run_dir(commit).join("log.txt")
+    /// The logs that exist so far, one for each image.
+    pub fn log_paths(&self, commit: &CommitId) -> Vec<PathBuf> {
+        let paths = (0..).map(|index| self.run_dir(commit).join(numbered("log", index, ".txt")));
+        paths.take(MAX_IMAGES).filter(|path| path.exists()).collect()
+    }
+
+    pub fn artifacts_dir(&self, commit: &CommitId, index: usize) -> PathBuf {
+        self.run_dir(commit).join(numbered("artifacts", index, ""))
     }
 
     /// An empty directory for the files of one commit, removed when the value is dropped.
-    pub fn create_work_dir(&self) -> Result<WorkDir> {
-        let path = self.work_dir();
+    pub fn create_work_dir(&self, commit: &CommitId) -> Result<WorkDir> {
+        let path = self.work_dir().join(commit.as_str());
         remove_dir_if_present(&path)?;
-        fs::create_dir(&path)?;
+        fs::create_dir_all(&path)?;
         Ok(WorkDir { path })
     }
 
@@ -254,6 +314,8 @@ impl Store {
     }
 
     pub fn set_last_seen(&self, branch: &str, commit: &CommitId) -> Result<()> {
+        // Several branches share the file, and each is watched by its own thread.
+        let _no_other_branch = self.lock_records()?;
         let mut last_seen = self.all_last_seen()?;
         last_seen.insert(branch.to_owned(), commit.clone());
         write_toml(&self.last_seen_path(), &last_seen)
@@ -311,12 +373,25 @@ impl WorkDir {
     pub fn index(&self) -> PathBuf {
         self.path.join("index")
     }
+
+    /// A place for files on their way out of the container of the image at `index`.
+    pub fn archive(&self, index: usize) -> PathBuf {
+        self.path.join(numbered("artifacts", index, ".tar"))
+    }
 }
 
 impl Drop for WorkDir {
     fn drop(&mut self) {
         // If this fails, the next run removes the directory or reports why it cannot.
         let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+/// The first image has no number, so a step file with one image has plain names.
+fn numbered(name: &str, index: usize, extension: &str) -> String {
+    match index {
+        0 => format!("{name}{extension}"),
+        _ => format!("{name}-{}{extension}", index + 1),
     }
 }
 

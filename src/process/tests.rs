@@ -75,3 +75,13 @@ fn missing_program_is_an_error() {
     let error = run_captured(Command::new("touchstone-ci-no-such-program"), &supervision).unwrap_err();
     assert!(error.to_string().contains("touchstone-ci-no-such-program"));
 }
+
+#[test]
+fn guard_ends_a_running_child_and_judges_a_finished_one() {
+    let supervision = Supervision { timeout: LONG, stop: &StopFlag::never() };
+    for script in ["sleep 300", "true"] {
+        let guard = Guard { interval: SHORT, is_violated: &|| true };
+        let ending = run_guarded(shell(script), &supervision, Some(guard), &mut Vec::new()).unwrap();
+        assert_eq!(ending, Ending::GuardViolated, "{script}");
+    }
+}

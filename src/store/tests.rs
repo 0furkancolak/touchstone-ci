@@ -2,11 +2,9 @@ use super::*;
 use crate::testing::{Fixture, commit_id};
 use std::io::Write;
 
-const LOG_BYTES: u64 = 1024;
-
 fn begin(fixture: &Fixture, id: char) -> RunRecord {
     let commit = commit_id(&id.to_string().repeat(40));
-    fixture.store.begin_run(&commit, "subject".to_owned(), LOG_BYTES, StepOutput::LogOnly).unwrap().0
+    fixture.store.begin_run(&commit, "subject".to_owned()).unwrap()
 }
 
 fn finish(fixture: &Fixture, id: char, status: Status, started_at_unix_ms: u64) -> CommitId {
@@ -57,7 +55,7 @@ fn damaged_result_does_not_hide_others() {
 fn recover_marks_abandoned_runs_and_removes_files() {
     let fixture = Fixture::with_steps(&["pass"]);
     let abandoned = begin(&fixture, 'a').commit;
-    std::mem::forget(fixture.store.create_work_dir().unwrap());
+    std::mem::forget(fixture.store.create_work_dir(&abandoned).unwrap());
 
     // The fixture holds the real lock, any other one shows the same.
     let lock = StoreLock { _file: File::open("/dev/null").unwrap() };
@@ -157,4 +155,17 @@ fn prune_counts_only_finished_runs() {
     assert_eq!(pruned, [old, damaged]);
     let left: Vec<_> = readable_runs(&fixture).into_iter().map(|run| run.commit).collect();
     assert_eq!(left, [running, newest]);
+}
+
+#[test]
+fn history_keeps_every_test_of_a_commit() {
+    let fixture = Fixture::with_steps(&["pass"]);
+    for status in [Status::Failed, Status::Passed, Status::Interrupted] {
+        let record = RunRecord { status, ..begin(&fixture, 'a') };
+        fixture.store.finish_run(&record).unwrap();
+    }
+    let path = fixture.store.root().join("history.jsonl");
+    let mut file = File::options().append(true).open(path).unwrap();
+    file.write_all(b"{\"commit\": cut short").unwrap();
+    assert_eq!(fixture.store.history().unwrap().len(), 2, "interrupted tests say nothing");
 }

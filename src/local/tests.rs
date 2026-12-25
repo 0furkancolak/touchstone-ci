@@ -50,3 +50,11 @@ fn rejects_targets_that_change_the_mount() {
         assert!(error_of(&cache(env!("CARGO_MANIFEST_DIR"), target)).contains("cache"), "{target}");
     }
 }
+
+#[test]
+fn rejects_jobs_and_keep_out_of_range() {
+    let settings = LocalSettings::parse("jobs = 4\nkeep = 20").unwrap();
+    assert_eq!((settings.jobs, settings.keep), (Some(4), Some(20)));
+    assert!(error_of("jobs = 0").contains("must be between"));
+    assert!(error_of("keep = 0").contains("at least one"));
+}

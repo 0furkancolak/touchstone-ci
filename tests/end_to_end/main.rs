@@ -1,4 +1,6 @@
 mod faked;
+mod helpers;
+mod jobs;
 mod local_settings;
 mod project;
 mod real;

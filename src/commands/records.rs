@@ -3,8 +3,9 @@
 use super::{EXIT_ERROR, EXIT_TESTS_FAILED};
 use crate::git::{CommitId, Repository};
 use crate::report;
+use crate::stats;
 use crate::store::{PruneMode, Status, Store, unix_now_ms};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use std::fs;
 use std::process::ExitCode;
 
@@ -14,6 +15,11 @@ const EXIT_NO_RESULT: u8 = 3;
 pub enum ListFormat {
     Table,
     Json,
+}
+
+pub enum Colors {
+    Hidden,
+    Shown,
 }
 
 pub fn list(store: &Store, limit: usize, format: ListFormat) -> Result<ExitCode> {
@@ -32,11 +38,22 @@ pub fn list(store: &Store, limit: usize, format: ListFormat) -> Result<ExitCode>
     Ok(ExitCode::SUCCESS)
 }
 
-pub fn print_log(repository: &Repository, store: &Store, revision: &str) -> Result<ExitCode> {
+pub fn print_log(repository: &Repository, store: &Store, revision: &str, colors: Colors) -> Result<ExitCode> {
     let commit = find_tested_commit(repository, store, revision)?;
-    let log = fs::read(store.log_path(&commit))
-        .with_context(|| format!("there is no log for commit {}", commit.short()))?;
-    report::print(&String::from_utf8_lossy(&log))?;
+    let paths = store.log_paths(&commit);
+    ensure!(!paths.is_empty(), "there is no log for commit {}", commit.short());
+    let images = store.run(&commit).ok().flatten().map_or_else(Vec::new, |record| record.images);
+    for (position, path) in paths.iter().enumerate() {
+        if let Some(image) = images.get(position).filter(|_| images.len() > 1) {
+            report::print(&format!("== {} ==\n", image.image))?;
+        }
+        let log = fs::read(path)?;
+        let log = String::from_utf8_lossy(&log);
+        match colors {
+            Colors::Hidden => report::print(&log)?,
+            Colors::Shown => report::print_colored(&log)?,
+        }
+    }
     Ok(ExitCode::SUCCESS)
 }
 
@@ -47,12 +64,23 @@ pub fn status(repository: &Repository, store: &Store, revision: &str) -> Result<
         return Ok(ExitCode::from(EXIT_NO_RESULT));
     };
     report::print(&report::run_status(&record))?;
+    for index in 0..record.images.len() {
+        let artifacts = store.artifacts_dir(&commit, index);
+        if artifacts.exists() {
+            report::print(&format!("artifacts: {}\n", artifacts.display()))?;
+        }
+    }
     Ok(match record.status {
         Status::Passed => ExitCode::SUCCESS,
         Status::Failed | Status::TimedOut => ExitCode::from(EXIT_TESTS_FAILED),
         Status::Error => ExitCode::from(EXIT_ERROR),
-        Status::Running | Status::Interrupted => ExitCode::from(EXIT_NO_RESULT),
+        Status::Running | Status::Interrupted | Status::Skipped => ExitCode::from(EXIT_NO_RESULT),
     })
+}
+
+pub fn show_stats(store: &Store) -> Result<ExitCode> {
+    report::print(&stats::table(&stats::collect(&store.history()?)))?;
+    Ok(ExitCode::SUCCESS)
 }
 
 pub fn prune(store: &Store, keep: usize, mode: PruneMode) -> Result<ExitCode> {

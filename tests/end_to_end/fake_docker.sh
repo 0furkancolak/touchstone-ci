@@ -14,17 +14,38 @@ case "$action" in
         [ -d "$containers/$4" ] || { echo "no such container" >&2; exit 1; }
         echo true
         ;;
-    ps) ls "$containers" ;;
+    ps)
+        for container in $(ls "$containers"); do
+            matches=yes
+            for argument in "$@"; do
+                case "$argument" in
+                    label=*) grep -qxF -- "${argument#label=}" "$FAKE_DOCKER_DIR/labels-$container" || matches= ;;
+                esac
+            done
+            [ -z "$matches" ] || echo "$container"
+        done
+        ;;
     create)
         if [ -e "$FAKE_DOCKER_DIR/refuse-once" ]; then
             rm "$FAKE_DOCKER_DIR/refuse-once"
             echo "daemon is restarting" >&2
             exit 1
         fi
+        while [ "$1" != sleep ]; do
+            [ "$1" != --label ] || echo "$2" >> "$FAKE_DOCKER_DIR/labels-c$$"
+            shift
+        done
         mkdir "$containers/c$$"
         echo "c$$"
         ;;
-    cp) cp -R "$2" "$containers/${3%%:*}" ;;
+    cp)
+        if [ "$2" = - ]; then
+            path="$containers/${1%%:*}/${1#*:/workspace/}"
+            tar -c -C "$(dirname "$path")" "$(basename "$path")"
+        else
+            cp -R "$2" "$containers/${3%%:*}"
+        fi
+        ;;
     exec)
         cd "$containers/$1"
         shift

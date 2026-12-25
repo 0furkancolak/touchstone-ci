@@ -4,11 +4,18 @@ use anyhow::Result;
 use std::io::Write;
 use std::path::Path;
 
-/// Runs steps in one container at a time. All steps of a commit share that container,
+/// One commit in one image. All steps of a job share one container,
 /// so a later step sees the files an earlier one produced.
-pub trait ContainerRunner {
+pub struct Job<'a> {
+    /// Unique among the jobs that run at the same time.
+    pub name: String,
+    pub image: &'a str,
+}
+
+/// Used by several threads at once, each with its own job.
+pub trait ContainerRunner: Sync {
     /// Starts a container that holds a copy of `source`.
-    fn start(&self, source: &Path, log: &mut (dyn Write + Send)) -> Result<ContainerId>;
+    fn start(&self, job: &Job, source: &Path, log: &mut (dyn Write + Send)) -> Result<ContainerId>;
 
     fn run_step(
         &self,
@@ -17,9 +24,11 @@ pub trait ContainerRunner {
         log: &mut (dyn Write + Send),
     ) -> Result<StepEnding>;
 
-    /// Removes every container this program created for the repository, running or not,
-    /// and returns how many there were.
-    fn remove_containers(&self) -> Result<usize>;
+    /// Writes a tar archive of a file or directory of the workspace.
+    fn copy_out(&self, container: &ContainerId, path: &str, archive: &mut (dyn Write + Send)) -> Result<()>;
+
+    /// Removes every container this program created for the job, running or not.
+    fn remove_containers(&self, job: &Job) -> Result<()>;
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -30,5 +39,6 @@ pub enum StepEnding {
     Passed,
     Failed { exit_code: i32 },
     TimedOut,
+    DiskFull,
     Interrupted,
 }
