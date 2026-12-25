@@ -31,11 +31,11 @@ Bu dosyalar ve değerler repoya konmaz. İmzalama ve Apple onayı henüz gerçek
 ## Yeni sürüm
 
 1. `Cargo.toml` içindeki sürümü ve `CHANGELOG.md` dosyasını güncelleyebilirsiniz.
-2. Bağımlılık değiştiyse lisans listesi yenilenir:
+2. Bağımlılık değiştiyse lisans listesi tek komutla yenilenir (Python 3.11 veya üstü gerekir). Telif sahibi bulunamayan bir kitaplık varsa betik durur ve adını yazar; bilgiyi `packaging/licenses.toml` dosyasına ekleyebilirsiniz:
 
    ```sh
    cargo install cargo-about --locked --features cli
-   cargo about generate --locked --all-features -c packaging/about.toml packaging/about.hbs > THIRD_PARTY_LICENSES.txt
+   python3 packaging/licenses.py
    ```
 3. Actions → Release → Run workflow ile paketleri etiketsiz deneyebilirsiniz.
 4. `v0.1.0` gibi, sürümle aynı adı taşıyan bir etiket gönderdiğinizde `Release` işi testleri macOS ve Linux'ta çalıştırır, paketleri ve `SHA256SUMS` dosyasını bir taslak sürüme ekler. Taslağı yalnızca siz görürsünüz ve elle yayınlarsınız.
