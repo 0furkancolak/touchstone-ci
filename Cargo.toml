@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Tests every new commit of a local git branch in an isolated Docker container"
+license = "MIT"
+repository = "https://github.com/0furkancolak/touchstone-ci"
+readme = "README.md"
 publish = false
 
 [dependencies]
