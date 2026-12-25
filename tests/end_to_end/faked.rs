@@ -191,6 +191,16 @@ fn second_process_is_refused() {
 }
 
 #[test]
+fn slow_removal_is_waited_for() {
+    let project = project("", "true");
+    fs::write(project.docker_dir().join("removes-slowly"), "").unwrap();
+    let output = project.run(&["run"]);
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(containers(&project), 0);
+}
+
+#[test]
 fn unusable_docker_is_reported() {
     let project = project("", "true");
     fs::write(project.docker_dir().join("broken"), "").unwrap();

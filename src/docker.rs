@@ -12,7 +12,7 @@ use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// `docker exec` carries stdout and stderr separately and loses their order, so they are joined
 /// inside the container. The step's script stays a parameter of its own and needs no quoting.
@@ -27,7 +27,9 @@ const CREATE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Added to the sum of all step limits, for copying and for docker's own delays.
 const LIFETIME_MARGIN_SECONDS: u64 = 5 * 60;
-const REMOVE_ATTEMPTS: usize = 10;
+/// A container that docker is already removing stays in the list until its files are gone. With
+/// OrbStack that took more than half a minute.
+const REMOVE_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 const REMOVE_RETRY_DELAY: Duration = Duration::from_millis(200);
 const SIGNAL_EXIT_BASE: i32 = 128;
 
@@ -55,10 +57,10 @@ impl<'a> Docker<'a> {
     fn remove_labelled(&self, labels: &[String]) -> Result<usize> {
         let found = self.list_containers(labels)?;
         let mut remaining = found.clone();
-        for _ in 0..REMOVE_ATTEMPTS {
-            if remaining.is_empty() {
-                return Ok(found.len());
-            }
+        let started = Instant::now();
+        while !remaining.is_empty() {
+            let is_in_time = started.elapsed() < REMOVE_TIMEOUT;
+            ensure!(is_in_time, "docker did not remove these containers: {}", remaining.join(" "));
             // A container that is already being removed makes this fail, so only the list counts.
             let _ = run_to_end(remove_command(&remaining));
             remaining = self.list_containers(labels)?;
@@ -66,7 +68,6 @@ impl<'a> Docker<'a> {
                 thread::sleep(REMOVE_RETRY_DELAY);
             }
         }
-        ensure!(remaining.is_empty(), "docker did not remove these containers: {}", remaining.join(" "));
         Ok(found.len())
     }
 

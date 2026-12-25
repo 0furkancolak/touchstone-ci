@@ -55,6 +55,13 @@ case "$action" in
         ;;
     rm)
         shift 2
+        if [ -e "$FAKE_DOCKER_DIR/removes-slowly" ]; then
+            if mkdir "$FAKE_DOCKER_DIR/removing" 2> /dev/null; then
+                (sleep 8; rm -rf "${containers:?}/$1") > /dev/null 2>&1 &
+            fi
+            echo "removal of container $1 is already in progress" >&2
+            exit 1
+        fi
         for container in "$@"; do rm -rf "${containers:?}/$container"; done
         ;;
     *) echo "unexpected: $action" >&2; exit 64 ;;
