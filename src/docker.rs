@@ -22,6 +22,8 @@ const JOB_LABEL: &str = "touchstone-ci.job";
 const DISK_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 pub const WORKSPACE: &str = "/workspace";
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(60);
+/// A busy Mac needed more than a minute.
+const CREATE_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// Added to the sum of all step limits, for copying and for docker's own delays.
 const LIFETIME_MARGIN_SECONDS: u64 = 5 * 60;
@@ -150,10 +152,12 @@ impl DockerRunner<'_> {
         }
     }
 
-    /// Not interruptible: a container created after its command was killed would be missed by cleanup.
+    /// Not interruptible and with a long limit: a container created after its command was killed
+    /// would be missed by cleanup.
     fn create(&self, job: &Job) -> Result<ContainerId> {
         let labels = self.docker.job_labels(job);
-        let id = run_to_end(create_command(self.config, self.caches, job.image, &labels))?;
+        let command = create_command(self.config, self.caches, job.image, &labels);
+        let id = run_for(CREATE_TIMEOUT, command)?;
         ensure!(!id.trim().is_empty(), "docker did not return a container id");
         Ok(ContainerId(id.trim().to_owned()))
     }
@@ -244,7 +248,11 @@ fn docker<const N: usize>(arguments: [&str; N]) -> Command {
 }
 
 fn run_to_end(command: Command) -> Result<String> {
-    let supervision = Supervision { timeout: COMMAND_TIMEOUT, stop: &StopFlag::never() };
+    run_for(COMMAND_TIMEOUT, command)
+}
+
+fn run_for(timeout: Duration, command: Command) -> Result<String> {
+    let supervision = Supervision { timeout, stop: &StopFlag::never() };
     let output = process::run_captured(command, &supervision)?;
     Ok(String::from_utf8_lossy(&output).into_owned())
 }
