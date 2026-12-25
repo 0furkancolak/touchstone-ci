@@ -12,6 +12,8 @@ Yerel git dallarını izler, gelen her commit'i ağsız ve sınırlı bir Docker
 
 Gerekenler: git 2.31 veya üstü, `docker` komutu ve çalışan bir Docker.
 
+touchstone-ci, Docker'a yalnızca `docker` komutuyla ulaşır. Bu yüzden soketi aramaz, `docker` hangi adresi kullanıyorsa (`DOCKER_HOST` veya seçili `docker context`) onu kullanır. macOS'ta OrbStack ek ayar istemez.
+
 **Paketten:** macOS (Apple Silicon) ve Linux (x86-64) paketleri, bir sürüm yayımlandığında [Releases](https://github.com/0furkancolak/touchstone-ci/releases) sayfasında bulunur. Paketi açıp programı `PATH` içindeki bir dizine kopyalayabilirsiniz:
 
 ```sh
@@ -160,14 +162,14 @@ run = 'echo "$TOUCHSTONE_CI_COMMIT $TOUCHSTONE_CI_RESULT $TOUCHSTONE_CI_SECONDS"
 timeout_seconds = 10
 
 [[cache]]
-source = "/home/kullanici/paketler"
+source = "/home/kullanici/paketler"    # macOS'ta "/Users/kullanici/paketler" gibi
 target = "/cache/paketler"
 ```
 
 - `jobs`, `--jobs` verilmediğinde geçerlidir. Bellek ve işlemci sınırları konteyner başınadır, yani toplam kullanım bu sayıyla çarpılır.
 - `keep`, süren bir çalışmanın sonucuna dokunmaz.
 - `notify`, her sonuçtan sonra **kendi bilgisayarınızda** `sh -c` ile çalışır. Commit kimliğini, sonucu (`passed`, `failed`, `timed-out`, `error`, `list --json` ile aynı yazım) ve süreyi ortam değişkeni olarak alır. `.git/touchstone-ci` dizininde başlar. Süresi dolarsa durdurulur, hatası yalnızca uyarı olarak yazılır ve CI sonucunu değiştirmez. Ctrl-C ile durdurulan çalışmalar için çalışmaz.
-- `cache`, bir dizini konteynere salt okunur bağlar. Ağ kapalıyken önceden indirilmiş bağımlılıkları kullanmak içindir. `/`, ev dizininin tamamı, `~/.ssh` ve Docker'ın soketini içeren dizinler gibi kaynaklar reddedilir.
+- `cache`, bir dizini konteynere salt okunur bağlar. Ağ kapalıyken önceden indirilmiş bağımlılıkları kullanmak içindir. `/`, ev dizininin tamamı, `~/.ssh`, macOS anahtar zinciri ve Docker'ın soketini içeren dizinler gibi kaynaklar reddedilir.
 
 Bu ayarlar `touchstone-ci.toml` içine yazılamaz. O dosya deponun parçasıdır ve bir `git pull` onu değiştirebilir, `.git` altındaki dosyayı ise hiçbir commit değiştiremez. Commit başlığı da bildirim komutuna bilerek verilmez, çünkü onu commit'i yazan kişi belirler.
 
@@ -175,7 +177,7 @@ Bu ayarlar `touchstone-ci.toml` içine yazılamaz. O dosya deponun parçasıdır
 
 1. `watch`, dalların ucuna 2 saniyede bir bakar. İlk çalıştırmada yalnızca konumu kaydeder, eski commit'leri test etmez. Sonraki çalıştırmalarda kaldığı yerden devam eder, yani kapalıyken gelen commit'ler de test edilir.
 2. Commit, geçici bir index ile `.git/touchstone-ci/work` altında yeni bir dizine çıkarılır.
-3. İmaj yerelde yoksa `docker pull` ile indirilir. Konteyner ağsız, yetkisiz (`--cap-drop ALL`, `no-new-privileges`) ve bellek, işlemci, süreç sayısı sınırlarıyla oluşturulur. Dosyalar `/workspace` içine kopyalanır, bilgisayarınızdan hiçbir dizin bağlanmaz. Tek istisna, yerel ayarlarda sizin yazdığınız salt okunur önbelleklerdir.
+3. İmaj yerelde yoksa `docker pull` ile indirilir. Konteyner ağsız, yetkisiz (`--cap-drop ALL`, `no-new-privileges`) ve bellek, işlemci, süreç sayısı sınırlarıyla oluşturulur. Dosyalar `/workspace` içine, sahibi root olarak kopyalanır, bilgisayarınızdan hiçbir dizin bağlanmaz. Tek istisna, yerel ayarlarda sizin yazdığınız salt okunur önbelleklerdir.
 4. Adımlar aynı konteynerde sırayla `sh -c` ile çalışır. İlk başarısız adımdan sonra yalnızca `when` ile istenen adımlar çalışır.
 5. `jobs` 1'den büyükse dallar, commit'ler ve imajlar bu sınır içinde aynı anda test edilir. Aynı commit iki dalda birden gelse de bir kez test edilir.
 6. Konteyner ve geçici dizin her durumda silinir: başarı, hata, zaman aşımı, Ctrl-C ve diğer durdurma sinyalleri.
@@ -195,6 +197,7 @@ Sonuçlar `.git/touchstone-ci/runs/<commit>/` altında `result.toml` ve `log.txt
 | `parallel` | Aynı anda çalışan iş sayısı |
 | `tester` | Docker sorununda yeniden deneme, sonuçtan sonra bildirim |
 | `pipeline` | Tek commit'in bütün imajlarda baştan sona testi |
+| `upload` | Commit'in dosyalarını konteyner için paketleme |
 | `artifacts` | Konteynerden dosya alma |
 | `container`, `docker` | Konteyner trait'i ve `docker` komutuyla uygulaması |
 | `config`, `local` | Adım dosyası ve yerel ayarlar |
@@ -218,7 +221,8 @@ cargo test -- --ignored     # gerçek Docker ile
 
 ## Sınırlar
 
-- **macOS'ta denenmedi.** Kod Apple Silicon hedefi için `cargo check` denetiminden geçiyor, ama orada çalıştırılmadı. Gerçek Docker testleri Linux'ta, Docker 29 ile çalıştırıldı.
+- **macOS'ta yalnızca OrbStack ile denendi** (macOS 27.3, Apple M4, OrbStack'in Docker 29.8.2 motoru, `alpine:3.20` imajı). Geçen, kalan ve süresi dolan commit'ler, ağın kapalı olması, `/private/tmp` ve `/Volumes` altından salt okunur önbellek, Ctrl-C ve SIGTERM, ulaşılamayan Docker'dan sonra yeniden deneme ve `--tui` çalıştırıldı. **Docker Desktop denenmedi.** Colima, Intel işlemcili Mac'ler ve imzalı paket de denenmedi. Linux'ta Docker 29 ile çalıştırıldı.
+- Docker'ın kısa komutlarına 60 saniye, konteyner oluşturmaya 5 dakika tanınır. Bellek ve işlemcisi dolu bir Mac'te Docker bundan yavaş kalabilir, commit o zaman `error` olur. Geç oluşan konteyneri bir sonraki `watch`, `run` veya `clean` siler.
 - Ağ kapalı olduğu için bağımlılık indiren testler çalışmaz. Bağımlılıkları içeren bir imaj hazırlayabilir, bağımlılıkları depoya koyabilir (`cargo vendor` gibi), yerel ayarlarda bir `cache` tanımlayabilir veya `network = "bridge"` yazabilirsiniz.
 - `disk_mb` yazılmazsa disk kullanımı sınırlanmaz ve bir test Docker'ın diskini doldurabilir. Yazılırsa kullanım saniyede bir ölçülür, yani hızlı yazan bir adım sınırı kısa süre aşabilir. Test edilen dosyalar hesaba katılır, imajın tanımladığı birimler (volume) katılmaz. Docker'ın kendi seçeneği `--storage-opt size` kullanılmaz, çünkü denenen Docker 29 kurulumunda hata vermeden yok sayılıyor.
 - Süresi dolan adımın süreci, ardından bir `always` veya `failure` adımı çalışırsa konteyner silinene kadar arkada sürebilir.
@@ -232,7 +236,7 @@ cargo test -- --ignored     # gerçek Docker ile
 - Docker'ın yalıtımı bir sanal makine kadar güçlü değildir. Kötü niyetli kod için tek başına yeterli sayılmamalıdır.
 - Adımlar konteynerin içinde yetkisiz root olarak çalışır. `apt-get` gibi yetki isteyen veya root ile çalışmayı reddeden araçlar sorun çıkarabilir.
 - İmajda `sh` ve `sleep` bulunmalıdır. Konteynerde `.git` dizini ve alt modüller yoktur.
-- Önbellek salt okunurdur. Kendi önbelleğine yazmak isteyen araçlar hata verebilir. Konteynerdeki root yetkisiz olduğu için yalnızca sahibinin okuyabildiği dosyalar da okunamayabilir. Belirli bir paket yöneticisiyle denenmedi.
+- Önbellek salt okunurdur. Kendi önbelleğine yazmak isteyen araçlar hata verebilir. Konteynerdeki root yetkisiz olduğu için yalnızca sahibinin okuyabildiği dosyalar Linux'ta okunamayabilir, OrbStack'te okunabildi. Belirli bir paket yöneticisiyle denenmedi.
 - Bildirim komutu arka planda süreç başlatırsa (`&`) süre sınırı o süreci kapsamaz.
 - Yeniden denemeler de sonuç vermezse commit `error` olarak kalır ve sıradakine geçilir. `touchstone-ci run <commit>` ile denenebilir. `run` ve `rerun` kendiliğinden yeniden denemez.
 - Bir depoda aynı anda tek bir `watch`, `run` veya `rerun` çalışabilir. Paralellik bunların içindedir.
