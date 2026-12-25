@@ -29,11 +29,27 @@ fn cache_source_has_its_links_resolved() {
     assert_eq!(settings.caches[0].source, fs::canonicalize(env!("CARGO_MANIFEST_DIR")).unwrap());
 }
 
+/// macOS has no /run, but the disk with /Users and /private has a second path there.
+#[cfg(target_os = "macos")]
+const EXPOSING_SYSTEM_DIRS: [&str; 7] =
+    ["/", "/var", "/private", "/var/run", "/System", "/System/Volumes/Data", "/System/Volumes/Data/private"];
+#[cfg(not(target_os = "macos"))]
+const EXPOSING_SYSTEM_DIRS: [&str; 4] = ["/", "/var", "/run", "/var/run"];
+
 #[test]
 fn rejects_sources_that_expose_the_host() {
     let home = std::env::var("HOME").unwrap();
-    for source in ["/", "/var", "/run", "/var/run", &home] {
+    for source in EXPOSING_SYSTEM_DIRS.into_iter().chain([home.as_str()]) {
         assert!(error_of(&cache(source, "/cache")).contains("would expose"), "{source}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn rejects_macos_paths_to_private_files() {
+    let home = fs::canonicalize(std::env::var("HOME").unwrap()).unwrap().display().to_string();
+    for source in [format!("/System/Volumes/Data{home}"), format!("{home}/Library")] {
+        assert!(error_of(&cache(&source, "/cache")).contains("would expose"), "{source}");
     }
 }
 
