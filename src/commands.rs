@@ -24,12 +24,16 @@ use records::{Colors, ListFormat};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::thread;
-use std::time::Duration;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 const EXIT_TESTS_FAILED: u8 = 1;
 pub const EXIT_ERROR: u8 = 2;
 const EXIT_INTERRUPTED: u8 = 130;
+/// The screen needs far less to notice the end and to restore the terminal.
+const SCREEN_END_TIMEOUT: Duration = Duration::from_secs(5);
+const SCREEN_END_CHECK_INTERVAL: Duration = Duration::from_millis(20);
 
 pub fn execute(arguments: Arguments) -> Result<ExitCode> {
     let repository = Repository::open(&arguments.repo)?;
@@ -167,8 +171,8 @@ fn watch(
         Watcher { tester, branches, backlog, workers, claims }.run(interval)
     };
     if arguments.tui {
-        let dashboard = Dashboard::new(&branches);
-        show_while(&dashboard, &session.stop, || watch_with(&dashboard, ErrorOutput::Hidden))?;
+        let dashboard = Arc::new(Dashboard::new(&branches));
+        show_while(&dashboard, &session.stop, || watch_with(&*dashboard, ErrorOutput::Hidden))?;
     } else {
         report::say(&format!("watching {}, Ctrl-C stops", branches.join(", ")));
         let labels = session.labels(session.jobs.max(branches.len()));
@@ -179,21 +183,33 @@ fn watch(
 }
 
 /// Runs `work` behind the live screen. If the screen fails, the work is stopped too.
-fn show_while(dashboard: &Dashboard, stop: &StopFlag, work: impl FnOnce() -> Result<()>) -> Result<()> {
+fn show_while(dashboard: &Arc<Dashboard>, stop: &StopFlag, work: impl FnOnce() -> Result<()>) -> Result<()> {
     let finished = StopFlag::default();
-    thread::scope(|scope| {
-        let screen = scope.spawn(|| {
-            let result = dashboard.run(stop, &finished);
+    let screen = {
+        let (dashboard, stop, finished) = (Arc::clone(dashboard), stop.clone(), finished.clone());
+        thread::spawn(move || {
+            let result = dashboard.run(&stop, &finished);
             if result.is_err() {
                 stop.raise();
             }
             result
-        });
-        let result = work();
-        finished.raise();
-        let screen_result = screen.join().expect("the live screen does not panic");
-        result.and(screen_result)
-    })
+        })
+    };
+    let result = work();
+    finished.raise();
+    result.and(screen_result(screen))
+}
+
+/// After the terminal was closed, reading its keys never returns. The end of the program ends that thread.
+fn screen_result(screen: JoinHandle<Result<()>>) -> Result<()> {
+    let started = Instant::now();
+    while !screen.is_finished() {
+        if started.elapsed() >= SCREEN_END_TIMEOUT {
+            return Ok(());
+        }
+        thread::sleep(SCREEN_END_CHECK_INTERVAL);
+    }
+    screen.join().expect("the live screen does not panic")
 }
 
 fn branches_to_watch(repository: &Repository, mut branches: Vec<String>) -> Result<Vec<String>> {

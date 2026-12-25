@@ -1,3 +1,5 @@
+#[cfg(target_os = "macos")]
+mod closed_terminal;
 mod faked;
 mod helpers;
 mod jobs;
