@@ -7,6 +7,8 @@ description = "Tests every new commit of a local git branch in an isolated Docke
 license = "MIT"
 repository = "https://github.com/0furkancolak/touchstone-ci"
 readme = "README.md"
+keywords = ["ci", "git", "docker", "testing", "cli"]
+categories = ["command-line-utilities", "development-tools::testing"]
 publish = false
 
 [dependencies]

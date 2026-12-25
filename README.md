@@ -1,16 +1,35 @@
+<p align="center"><img src="assets/logo/logo.svg" width="128" alt="touchstone-ci logosu"></p>
+
 # touchstone-ci
+
+[English](README.en.md)
 
 Yerel git dallarını izler, gelen her commit'i ağsız ve sınırlı bir Docker konteynerinde test eder, commit başına log ve sonuç saklar.
 
 Çalışma dizininize, index'inize ve dallarınıza dokunmaz. Testler, commit'in ayrı bir dizine çıkarılmış kopyasında çalışır.
 
-## Çalıştırma
+## Kurulum
 
-Gerekenler: Rust 1.89 veya üstü, git 2.31 veya üstü, `docker` komutu ve çalışan bir Docker.
+Gerekenler: git 2.31 veya üstü, `docker` komutu ve çalışan bir Docker.
+
+**Paketten:** macOS (Apple Silicon) ve Linux (x86-64) paketleri, bir sürüm yayımlandığında [Releases](https://github.com/0furkancolak/touchstone-ci/releases) sayfasında bulunur. Paketi açıp programı `PATH` içindeki bir dizine kopyalayabilirsiniz:
 
 ```sh
+tar -xzf touchstone-ci-0.1.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install touchstone-ci-0.1.0-x86_64-unknown-linux-gnu/touchstone-ci /usr/local/bin/
+```
+
+macOS paketi `.zip` biçimindedir. Paket Apple tarafından onaylanmamışsa macOS programı ilk açılışta engeller. Bu durumda Sistem Ayarları içindeki "Gizlilik ve Güvenlik" bölümünden izin verebilir veya programı kaynaktan kurabilirsiniz.
+
+**Kaynaktan,** Rust 1.89 veya üstü ile:
+
+```sh
+git clone https://github.com/0furkancolak/touchstone-ci
+cd touchstone-ci
 cargo install --locked --path .
 ```
+
+## Çalıştırma
 
 Test edilecek depoya bir `touchstone-ci.toml` koyabilirsiniz. `touchstone-ci init` projenize uygun bir başlangıç dosyası yazar, `touchstone-ci check` dosyayı hiçbir şey çalıştırmadan denetler.
 
@@ -141,7 +160,7 @@ run = 'echo "$TOUCHSTONE_CI_COMMIT $TOUCHSTONE_CI_RESULT $TOUCHSTONE_CI_SECONDS"
 timeout_seconds = 10
 
 [[cache]]
-source = "/home/ben/paketler"
+source = "/home/kullanici/paketler"
 target = "/cache/paketler"
 ```
 
@@ -222,3 +241,7 @@ cargo test -- --ignored     # gerçek Docker ile
 - Terminal kapanınca `watch` durur, `nohup` ile başlatılsa da böyledir. Açık kalması için `tmux` gibi bir araç kullanabilirsiniz.
 - `keep` yazılmazsa eski sonuçlar kendiliğinden silinmez.
 - `log` ve `list`, terminali bozabilecek kontrol karakterlerini `�` olarak gösterir, bu yüzden renkler `log --color` dışında görünmez. Ham log dosyada durur.
+
+## Lisans
+
+[MIT](LICENSE). Bağımlılıkların lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Değişiklikler [CHANGELOG.md](CHANGELOG.md), güvenlik bildirimi [SECURITY.md](SECURITY.md) dosyasında anlatılır.
