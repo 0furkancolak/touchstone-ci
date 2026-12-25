@@ -5,11 +5,12 @@ mod records;
 
 use crate::cli::{Action, Arguments, JobsArgument, WatchArguments};
 use crate::config::{self, Config};
+use crate::dashboard::{self, Dashboard};
 use crate::docker::{Docker, DockerRunner};
 use crate::git::Repository;
 use crate::init;
 use crate::local::LocalSettings;
-use crate::notify::Notifier;
+use crate::notify::{ErrorOutput, Notifier};
 use crate::parallel::{self, Claims, Slots};
 use crate::pipeline::Pipeline;
 use crate::progress::{Labels, PlainProgress, Progress};
@@ -23,6 +24,7 @@ use records::{Colors, ListFormat};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::thread;
 use std::time::Duration;
 
 const EXIT_TESTS_FAILED: u8 = 1;
@@ -63,6 +65,7 @@ pub fn execute(arguments: Arguments) -> Result<ExitCode> {
             let colors = if color { Colors::Shown } else { Colors::Hidden };
             records::print_log(&repository, &store, &commit, colors)
         }
+        Action::Report { output, limit } => records::write_report(&store, &output, limit.get()),
         Action::Stats => records::show_stats(&store),
         Action::Status { commit } => records::status(&repository, &store, &commit),
         Action::Prune { keep, dry_run } => {
@@ -124,8 +127,8 @@ impl<'a> Session<'a> {
     ) -> Tester<'s, DockerRunner<'s>> {
         let Self { repository, store, config, stop, slots, .. } = self;
         let pipeline = Pipeline { repository, store, config, runner, stop, output, progress, slots };
-        let notifier = self.local.notify.as_ref();
-        let notifier = notifier.map(|settings| Notifier { settings, directory: store.root(), stop });
+        let (notifier, errors) = (self.local.notify.as_ref(), ErrorOutput::Terminal);
+        let notifier = notifier.map(|settings| Notifier { settings, directory: store.root(), stop, errors });
         Tester { pipeline, retry, notifier, keep: self.local.keep }
     }
 
@@ -147,23 +150,50 @@ fn watch(
     config: &Config,
     arguments: WatchArguments,
 ) -> Result<ExitCode> {
+    if arguments.tui {
+        dashboard::ensure_terminal()?;
+    }
     let branches = branches_to_watch(repository, arguments.branches)?;
     let session = Session::start(repository, store, config, arguments.jobs)?;
-    let progress = PlainProgress { labels: session.labels(session.jobs.max(branches.len())) };
     let retry =
         RetryPolicy { retries: arguments.retries, first_wait: Duration::from_secs(arguments.retry_wait) };
+    let interval = Duration::from_secs(arguments.interval);
+    let backlog = if arguments.latest_only { Backlog::TestNewest } else { Backlog::TestAll };
     let runner = session.runner()?;
-    let watcher = Watcher {
-        tester: session.tester(&runner, &progress, StepOutput::LogOnly, retry),
-        backlog: if arguments.latest_only { Backlog::TestNewest } else { Backlog::TestAll },
-        workers: session.jobs,
-        claims: Claims::default(),
-        branches,
+    let watch_with = |progress: &dyn Progress, errors| {
+        let mut tester = session.tester(&runner, progress, StepOutput::LogOnly, retry);
+        tester.notifier = tester.notifier.map(|notifier| Notifier { errors, ..notifier });
+        let (workers, claims, branches) = (session.jobs, Claims::default(), branches.clone());
+        Watcher { tester, branches, backlog, workers, claims }.run(interval)
     };
-    report::say(&format!("watching {}, Ctrl-C stops", watcher.branches.join(", ")));
-    watcher.run(Duration::from_secs(arguments.interval))?;
+    if arguments.tui {
+        let dashboard = Dashboard::new(&branches);
+        show_while(&dashboard, &session.stop, || watch_with(&dashboard, ErrorOutput::Hidden))?;
+    } else {
+        report::say(&format!("watching {}, Ctrl-C stops", branches.join(", ")));
+        let labels = session.labels(session.jobs.max(branches.len()));
+        watch_with(&PlainProgress { labels }, ErrorOutput::Terminal)?;
+    }
     report::say("stopped");
     Ok(ExitCode::SUCCESS)
+}
+
+/// Runs `work` behind the live screen. If the screen fails, the work is stopped too.
+fn show_while(dashboard: &Dashboard, stop: &StopFlag, work: impl FnOnce() -> Result<()>) -> Result<()> {
+    let finished = StopFlag::default();
+    thread::scope(|scope| {
+        let screen = scope.spawn(|| {
+            let result = dashboard.run(stop, &finished);
+            if result.is_err() {
+                stop.raise();
+            }
+            result
+        });
+        let result = work();
+        finished.raise();
+        let screen_result = screen.join().expect("the live screen does not panic");
+        result.and(screen_result)
+    })
 }
 
 fn branches_to_watch(repository: &Repository, mut branches: Vec<String>) -> Result<Vec<String>> {

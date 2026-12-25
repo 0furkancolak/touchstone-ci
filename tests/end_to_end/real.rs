@@ -141,3 +141,51 @@ fn container_that_ends_during_a_step_is_an_error() {
     assert!(project.newest_run().contains("error"));
     assert_eq!(containers(&project), 0);
 }
+
+#[test]
+#[ignore = "needs docker"]
+fn disk_limit_ends_the_step() {
+    let settings = format!("{SETTINGS}\ndisk_mb = 20").replace("step_seconds = 3", "step_seconds = 30");
+    let step = "head -c 60000000 /dev/zero > /big; sleep 25";
+    let project = Project::new(Engine::Real, &settings, step);
+    assert_eq!(project.run(&["run"]).status.code(), Some(1));
+    let log = project.stdout(&["log"]);
+    assert!(log.contains("limits.disk_mb") && !log.contains("timed out"), "{log}");
+    assert_eq!(containers(&project), 0);
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn artifacts_come_out_of_the_container() {
+    let step = "mkdir -p out/deep; echo result > out/deep/a.txt; ln -s /etc/passwd out/link'''\n\
+                artifacts = ['out/deep', 'missing', 'out/link']\n#'''";
+    let project = project(step);
+    assert_eq!(project.run(&["run"]).status.code(), Some(0));
+    let kept = project
+        .state_dir()
+        .join("runs")
+        .join(project.repository.git(&["rev-parse", "HEAD"]))
+        .join("artifacts");
+    assert_eq!(std::fs::read_to_string(kept.join("out/deep/a.txt")).unwrap(), "result\n");
+    assert!(std::fs::symlink_metadata(kept.join("out/link")).is_err());
+    assert!(project.stdout(&["log"]).contains("artifact missing was not kept"));
+}
+
+#[test]
+#[ignore = "needs docker"]
+fn parallel_jobs_remove_only_their_own_container() {
+    const SLOW_IMAGE: &str = "touchstone-ci-test-slow";
+    let settings =
+        SETTINGS.replace("image = 'alpine:3.20'", &format!("images = ['alpine:3.20', '{SLOW_IMAGE}']"));
+    // The first job ends early. Its cleanup must not end the second one.
+    let project = Project::new(Engine::Real, &settings, "sleep ${SECONDS_TO_SLEEP:-0}; echo survived");
+    let template = docker(&["create", "alpine:3.20"]);
+    docker(&["commit", "--change", "ENV SECONDS_TO_SLEEP=2", template.trim(), SLOW_IMAGE]);
+    docker(&["rm", template.trim()]);
+
+    let output = project.run(&["run", "--jobs", "2"]);
+    docker(&["rmi", SLOW_IMAGE]);
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(project.stdout(&["log"]).matches("\nsurvived\n").count(), 2);
+    assert_eq!(containers(&project), 0);
+}

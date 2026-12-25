@@ -71,6 +71,14 @@ pub enum Action {
     },
     /// Show how long steps take, how often they pass and which ones are flaky
     Stats,
+    /// Write one HTML file with the newest runs, their logs and the statistics
+    Report {
+        /// The file to write; only an older report is replaced
+        #[arg(long)]
+        output: PathBuf,
+        #[arg(long, default_value = "20")]
+        limit: NonZeroUsize,
+    },
     /// Delete the results and logs of old runs
     Prune {
         /// How many of the newest runs to keep
@@ -92,6 +100,9 @@ pub struct WatchArguments {
     /// When several commits arrive together, test only the newest
     #[arg(long)]
     pub latest_only: bool,
+    /// Show a live screen instead of lines
+    #[arg(long)]
+    pub tui: bool,
     /// Seconds between two looks at the branches
     #[arg(long, default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..=3600))]
     pub interval: u64,

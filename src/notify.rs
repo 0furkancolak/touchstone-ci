@@ -14,6 +14,15 @@ pub struct Notifier<'a> {
     /// The command does not start in the working tree, where commits decide which files exist.
     pub directory: &'a Path,
     pub stop: &'a StopFlag,
+    pub errors: ErrorOutput,
+}
+
+/// Where the command's stderr goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorOutput {
+    Terminal,
+    /// It would write into the live screen.
+    Hidden,
 }
 
 impl Notifier<'_> {
@@ -38,6 +47,9 @@ impl Notifier<'_> {
         command.env("TOUCHSTONE_CI_RESULT", record.status.name().replace(' ', "-"));
         command.env("TOUCHSTONE_CI_SECONDS", (record.duration_ms / 1000).to_string());
         command.stdout(Stdio::null());
+        if self.errors == ErrorOutput::Hidden {
+            command.stderr(Stdio::null());
+        }
         command
     }
 }

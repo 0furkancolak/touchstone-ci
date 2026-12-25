@@ -69,3 +69,10 @@ fn container_that_vanishes_is_not_a_failed_test() {
     assert_eq!(project.run(&["run"]).status.code(), Some(2));
     assert!(project.newest_run().contains("error"));
 }
+
+#[test]
+fn live_screen_needs_a_terminal() {
+    let output = Project::fake("", "true").run(&["watch", "--tui"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("needs a terminal"));
+}

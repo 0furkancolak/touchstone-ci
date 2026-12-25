@@ -96,3 +96,18 @@ fn follow_shows_the_output_while_the_step_runs() {
     assert!(output.contains("  first: running\n3/3\n  first: passed"), "{output}");
     assert!(!unfinished_line.stdout(&["run"]).contains("3/3"));
 }
+
+#[test]
+fn report_is_one_html_file() {
+    let (project, commits) = project_with_runs(&["1", "0"]);
+    let path = project.state_dir().join("report.html");
+    let path_text = path.to_str().unwrap();
+    assert_eq!(project.run(&["report", "--output", path_text]).status.code(), Some(0));
+    let page = fs::read_to_string(&path).unwrap();
+    assert!(commits.iter().all(|commit| page.contains(&commit[..10])));
+    assert!(page.contains("class=\"failed\"") && page.contains("[touchstone-ci] step: first"));
+
+    fs::write(&path, "something else").unwrap();
+    assert_eq!(project.run(&["report", "--output", path_text]).status.code(), Some(2));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "something else");
+}

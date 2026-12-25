@@ -67,7 +67,7 @@ fn write_answer(text: &str) -> Result<()> {
 }
 
 /// Commit subjects and test output are not trusted: control characters could rewrite the terminal.
-fn printable(text: &str) -> String {
+pub fn printable(text: &str) -> String {
     text.replace("\r\n", "\n").chars().map(printable_char).collect()
 }
 

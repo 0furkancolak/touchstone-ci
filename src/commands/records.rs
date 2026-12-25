@@ -2,15 +2,19 @@
 
 use super::{EXIT_ERROR, EXIT_TESTS_FAILED};
 use crate::git::{CommitId, Repository};
+use crate::html::{self, ReportedRun};
 use crate::report;
 use crate::stats;
-use crate::store::{PruneMode, Status, Store, unix_now_ms};
+use crate::store::{PruneMode, RunRecord, Status, Store, unix_now_ms};
 use anyhow::{Context, Result, ensure};
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Seek, SeekFrom};
+use std::path::Path;
 use std::process::ExitCode;
 
 /// Also used for interrupted runs: nobody knows yet whether the commit is good.
 const EXIT_NO_RESULT: u8 = 3;
+const MAX_REPORTED_LOG_BYTES: u64 = 64 * 1024;
 
 pub enum ListFormat {
     Table,
@@ -23,6 +27,15 @@ pub enum Colors {
 }
 
 pub fn list(store: &Store, limit: usize, format: ListFormat) -> Result<ExitCode> {
+    let records = newest_records(store, limit)?;
+    report::print(&match format {
+        ListFormat::Table => report::run_list(&records, unix_now_ms()),
+        ListFormat::Json => serde_json::to_string_pretty(&records)? + "\n",
+    })?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn newest_records(store: &Store, limit: usize) -> Result<Vec<RunRecord>> {
     let mut records = Vec::new();
     for run in store.runs()? {
         match run {
@@ -31,11 +44,30 @@ pub fn list(store: &Store, limit: usize, format: ListFormat) -> Result<ExitCode>
         }
     }
     records.truncate(limit);
-    report::print(&match format {
-        ListFormat::Table => report::run_list(&records, unix_now_ms()),
-        ListFormat::Json => serde_json::to_string_pretty(&records)? + "\n",
-    })?;
+    Ok(records)
+}
+
+pub fn write_report(store: &Store, output: &Path, limit: usize) -> Result<ExitCode> {
+    let mut runs = Vec::new();
+    for record in newest_records(store, limit)? {
+        let logs =
+            store.log_paths(&record.commit).iter().map(|path| read_end(path)).collect::<Result<_>>()?;
+        runs.push(ReportedRun { record, logs });
+    }
+    html::write(output, &html::page(&runs, &stats::collect(&store.history()?)))?;
+    report::say(&format!("wrote {}", output.display()));
     Ok(ExitCode::SUCCESS)
+}
+
+/// Failures are explained at the end of a log, and whole logs would make the page too heavy.
+fn read_end(path: &Path) -> Result<String> {
+    let mut file = File::open(path)?;
+    let skipped = file.metadata()?.len().saturating_sub(MAX_REPORTED_LOG_BYTES);
+    file.seek(SeekFrom::Start(skipped))?;
+    let mut end = Vec::new();
+    file.take(MAX_REPORTED_LOG_BYTES).read_to_end(&mut end)?;
+    let end = String::from_utf8_lossy(&end);
+    Ok(if skipped > 0 { format!("[{skipped} bytes left out]\n{end}") } else { end.into_owned() })
 }
 
 pub fn print_log(repository: &Repository, store: &Store, revision: &str, colors: Colors) -> Result<ExitCode> {
