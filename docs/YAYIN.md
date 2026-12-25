@@ -4,11 +4,9 @@ Bu adımlar yalnızca repo sahibi içindir. Hiçbiri kendiliğinden çalışmaz.
 
 ## İlk yayından önce
 
-1. PR'ı birleştirebilirsiniz.
-2. Repo adını Settings → General → Repository name altında `touchstone-ci` yapabilirsiniz. README ve `Cargo.toml` bağlantıları bu adı kullanır.
-3. Repoyu Settings → General → Danger Zone altında herkese açabilirsiniz. Commit geçmişi de herkese açılır; ilk commit'lerin yazar e-postası görünür.
-4. Settings → Advanced Security altında "Private vulnerability reporting" seçeneğini açabilirsiniz. `SECURITY.md` bunu kullanır.
-5. Settings → General → Social preview alanına `assets/logo/social.png` dosyasını yükleyebilirsiniz.
+1. Repoyu Settings → General → Danger Zone altında herkese açabilirsiniz. Commit geçmişi de herkese açılır; commit mesajlarındaki `claude.ai/code/session_...` bağlantıları görünür.
+2. Settings → Advanced Security altında "Private vulnerability reporting" seçeneğini açabilirsiniz. `SECURITY.md` bunu kullanır.
+3. Settings → General → Social preview alanına `assets/logo/social.png` dosyasını yükleyebilirsiniz.
 
 ## Apple imzası
 
