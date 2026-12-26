@@ -63,7 +63,7 @@ fn step_file_cannot_reach_the_host() {
 #[test]
 fn cache_is_mounted_read_only() {
     let project = Project::fake("", "true");
-    let cache = resolve(project.repository.path()).join(".git/objects");
+    let cache = resolve(project.repository.path()).join(".git").join("objects");
     project.write_local_settings(&format!("[[cache]]\nsource = '{}'\ntarget = '/cache'", cache.display()));
     assert_eq!(project.run(&["run"]).status.code(), Some(0));
     let calls = fs::read_to_string(project.docker_dir().join("calls")).unwrap();
