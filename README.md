@@ -23,6 +23,8 @@ scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
 scoop install touchstone-ci
 ```
 
+Kurulum dosyaları [son sürümün sayfasında](https://github.com/0furkancolak/touchstone-ci/releases/latest): Windows için `-setup.exe`, Debian ve Ubuntu için `.deb`. Windows dosyası imzasız olduğu için ilk açılışta uyarı çıkar.
+
 Gerekenler: git 2.31 veya üstü, `docker` komutu ve çalışan bir Docker.
 
 touchstone-ci, Docker'a yalnızca `docker` komutuyla ulaşır. Bu yüzden soketi aramaz, `docker` hangi adresi kullanıyorsa (`DOCKER_HOST` veya seçili `docker context`) onu kullanır. macOS'ta OrbStack ek ayar istemez. Windows'ta Docker'ın Linux konteynerleri çalıştırıyor olması gerekir, Windows konteynerleri desteklenmez.
@@ -30,8 +32,8 @@ touchstone-ci, Docker'a yalnızca `docker` komutuyla ulaşır. Bu yüzden soketi
 **Paketten:** [Releases](https://github.com/0furkancolak/touchstone-ci/releases) sayfasından sisteminize uygun arşivi ve `SHA256SUMS` dosyasını indirebilirsiniz. macOS (Apple Silicon ve Intel), Linux (x86-64) ve Windows (x86-64) için paket vardır. Arşivi açtıktan sonra programı `PATH` içindeki bir dizine kopyalayabilirsiniz:
 
 ```sh
-tar -xzf touchstone-ci-0.1.1-x86_64-unknown-linux-gnu.tar.gz
-sudo install touchstone-ci-0.1.1-x86_64-unknown-linux-gnu/touchstone-ci /usr/local/bin/
+tar -xzf touchstone-ci-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install touchstone-ci-0.2.0-x86_64-unknown-linux-gnu/touchstone-ci /usr/local/bin/
 ```
 
 macOS paketi `.zip` biçimindedir, imzalı ve Apple onaylıdır. Windows paketi imzasızdır, elle indirilirse Windows ilk açılışta uyarır.
@@ -279,4 +281,4 @@ cargo test -- --ignored     # gerçek Docker ile
 
 ## Lisans
 
-[MIT](LICENSE). Bağımlılıkların lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Değişiklikler [CHANGELOG.md](CHANGELOG.md), güvenlik bildirimi [SECURITY.md](SECURITY.md) dosyasında anlatılır.
+[Apache-2.0](LICENSE). Bağımlılıkların lisansları [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) dosyasındadır. Değişiklikler [CHANGELOG.md](CHANGELOG.md), güvenlik bildirimi [SECURITY.md](SECURITY.md) dosyasında anlatılır.

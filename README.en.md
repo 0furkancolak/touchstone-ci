@@ -21,13 +21,15 @@ scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
 scoop install touchstone-ci
 ```
 
+Installers are on [the page of the latest release](https://github.com/0furkancolak/touchstone-ci/releases/latest): `-setup.exe` for Windows, `.deb` for Debian and Ubuntu. The Windows file is not signed, so Windows warns when it is opened.
+
 You need git 2.31 or newer, the `docker` command and a running Docker. The program only talks to Docker through that command, so it uses the same address (`DOCKER_HOST` or the selected `docker context`). OrbStack on macOS needs no extra setting. On Windows, Docker has to run Linux containers. Windows containers are not supported.
 
 **From a package:** the [Releases](https://github.com/0furkancolak/touchstone-ci/releases) page has archives for macOS (Apple Silicon and Intel), Linux (x86-64) and Windows (x86-64), and `SHA256SUMS`. Unpack one and copy the program to a directory in your `PATH`:
 
 ```sh
-tar -xzf touchstone-ci-0.1.1-x86_64-unknown-linux-gnu.tar.gz
-sudo install touchstone-ci-0.1.1-x86_64-unknown-linux-gnu/touchstone-ci /usr/local/bin/
+tar -xzf touchstone-ci-0.2.0-x86_64-unknown-linux-gnu.tar.gz
+sudo install touchstone-ci-0.2.0-x86_64-unknown-linux-gnu/touchstone-ci /usr/local/bin/
 ```
 
 The Mac package is signed and approved by Apple. The Windows package is not signed, so Windows warns when a copy downloaded by hand is opened.
@@ -89,4 +91,4 @@ The [Turkish README](README.md) has all settings and the complete list of limits
 
 ## License
 
-[MIT](LICENSE). The licenses of the dependencies are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+[Apache-2.0](LICENSE). The licenses of the dependencies are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).

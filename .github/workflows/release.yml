@@ -54,6 +54,8 @@ jobs:
           test -n "$identity"
           echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
       - run: packaging/package.sh
+      - run: packaging/installers.sh
+      - run: packaging/try-installers.sh
       - name: Let Apple check the package
         if: runner.os == 'macOS' && env.SIGN_IDENTITY != ''
         env:
@@ -73,6 +75,13 @@ jobs:
             xcrun stapler staple "$app"
             rm "$archive"
             ditto -c -k --keepParent "$folder" "$archive"
+            # The disk image holds the app that now carries Apple's approval, and is approved itself.
+            packaging/installers.sh
+            echo "$KEY" | base64 --decode > "$key"
+            xcrun notarytool submit "$folder.dmg" --key "$key" --key-id "$KEY_ID" --issuer "$ISSUER" --wait | tee result.txt
+            rm "$key"
+            grep -q "status: Accepted" result.txt
+            xcrun stapler staple "$folder.dmg"
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -80,6 +89,9 @@ jobs:
           path: |
             dist/*.zip
             dist/*.tar.gz
+            dist/*.dmg
+            dist/*-setup.exe
+            dist/*.deb
           if-no-files-found: error
   draft:
     if: github.ref_type == 'tag'
@@ -91,9 +103,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
-      - run: sha256sum -- *.zip *.tar.gz > SHA256SUMS
+      - run: sha256sum -- * > SHA256SUMS.txt && mv SHA256SUMS.txt SHA256SUMS
       # A draft is visible only to the owner of the repository, who publishes it by hand.
-      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- *.zip *.tar.gz SHA256SUMS
+      - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes -- *
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

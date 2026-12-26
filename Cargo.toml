@@ -1,10 +1,10 @@
 [package]
 name = "touchstone-ci"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Tests every new commit of a local git branch in an isolated Docker container"
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/0furkancolak/touchstone-ci"
 readme = "README.md"
 keywords = ["ci", "git", "docker", "testing", "cli"]
