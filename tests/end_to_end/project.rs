@@ -93,11 +93,8 @@ impl Project {
         command
     }
 
-    /// A failing test shows the messages of the program.
     pub fn run(&self, arguments: &[&str]) -> Output {
-        let output = self.command(arguments).output().unwrap();
-        eprint!("{}", String::from_utf8_lossy(&output.stderr));
-        output
+        self.command(arguments).output().unwrap()
     }
 
     pub fn stdout(&self, arguments: &[&str]) -> String {
@@ -133,6 +130,21 @@ impl Project {
     /// The result of the newest run, as `list` shows it.
     pub fn newest_run(&self) -> String {
         self.stdout(&["list"]).lines().nth(1).unwrap_or_default().to_owned()
+    }
+}
+
+/// A failing test shows the log, which has the reason of an error.
+impl Drop for Project {
+    fn drop(&mut self) {
+        if thread::panicking()
+            && let Ok(output) = self.command(&["log"]).output()
+        {
+            eprintln!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 }
 
