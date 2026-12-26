@@ -93,8 +93,11 @@ impl Project {
         command
     }
 
+    /// A failing test shows the messages of the program.
     pub fn run(&self, arguments: &[&str]) -> Output {
-        self.command(arguments).output().unwrap()
+        let output = self.command(arguments).output().unwrap();
+        eprint!("{}", String::from_utf8_lossy(&output.stderr));
+        output
     }
 
     pub fn stdout(&self, arguments: &[&str]) -> String {
