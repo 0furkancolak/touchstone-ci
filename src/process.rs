@@ -238,9 +238,8 @@ fn wait_for_end(
 }
 
 /// Without this, the readers of the output would wait for a child that could not be ended properly.
-/// On Windows the end of the group also ends everything in it.
 fn abandon(child: &mut Child, group: ProcessGroup) {
-    drop(group);
+    group.abandon();
     let _ = child.kill();
     let _ = child.wait();
 }

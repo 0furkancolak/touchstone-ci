@@ -21,6 +21,9 @@ impl ProcessGroup {
         Ok(())
     }
 
+    /// Nothing holds the processes here.
+    pub fn abandon(self) {}
+
     /// What the ended command left running goes on. Nothing holds it here.
     pub fn release(self) -> io::Result<()> {
         Ok(())

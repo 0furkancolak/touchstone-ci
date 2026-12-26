@@ -23,6 +23,11 @@ impl ProcessGroup {
         self.0.kill()
     }
 
+    /// Closing the job also ends everything in it.
+    pub fn abandon(self) {
+        drop(self.0);
+    }
+
     /// What the ended command left running goes on, as on other systems.
     pub fn release(self) -> io::Result<()> {
         self.0.release()
