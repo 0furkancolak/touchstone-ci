@@ -63,7 +63,7 @@ fn rejects_missing_or_empty_steps() {
 #[test]
 fn does_not_read_large_files() {
     let path = std::env::temp_dir().join(format!("touchstone-ci-large-{}", std::process::id()));
-    File::create(&path).unwrap().set_len(1 << 40).unwrap();
+    File::create(&path).unwrap().set_len(100 << 20).unwrap();
     let error = Config::load(&path).unwrap_err();
     std::fs::remove_file(path).unwrap();
     assert!(format!("{error:#}").contains("larger than"));
