@@ -79,7 +79,11 @@ impl Project {
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_touchstone-ci"));
+        let program = match self.engine {
+            Engine::Fake => host::program_beside_fake_docker(&self.docker_dir().join("bin")),
+            Engine::Real => env!("CARGO_BIN_EXE_touchstone-ci").into(),
+        };
+        let mut command = Command::new(program);
         command.current_dir(self.repository.path()).args(arguments);
         if let Engine::Fake = self.engine {
             let path = std::env::var_os("PATH").unwrap();

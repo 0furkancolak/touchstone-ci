@@ -13,6 +13,11 @@ pub fn install_fake_docker(script: &str, directory: &Path) {
     symlink(script, directory.join("docker")).unwrap();
 }
 
+/// The program that finds the fake docker of `directory` in its `PATH`.
+pub fn program_beside_fake_docker(_directory: &Path) -> PathBuf {
+    env!("CARGO_BIN_EXE_touchstone-ci").into()
+}
+
 pub fn prepare_for_signals(_program: &mut Command) {}
 
 pub fn send_signal(program: &Child, name: &str) {

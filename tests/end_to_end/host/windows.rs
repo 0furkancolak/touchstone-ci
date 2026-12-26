@@ -18,6 +18,13 @@ echo $(cat /proc/$$/winpid) $(cat /proc/$!/winpid) > ../../pid; wait";
 
 pub fn install_fake_docker(_script: &str, directory: &Path) {
     std::fs::copy(fake_docker_program(), directory.join("docker.exe")).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_touchstone-ci"), program_beside_fake_docker(directory)).unwrap();
+}
+
+/// Windows looks beside the program first, then in its own directory and only then in `PATH`. A real
+/// docker may be in the directory of Windows, as on the machines of GitHub.
+pub fn program_beside_fake_docker(directory: &Path) -> PathBuf {
+    directory.join("touchstone-ci.exe")
 }
 
 /// Compiled once for all tests of this process.
