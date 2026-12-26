@@ -53,6 +53,23 @@ fn log_keeps_the_order_of_stdout_and_stderr() {
     assert_eq!(log, b"1\n2\n3\n");
 }
 
+#[cfg(windows)]
+#[test]
+fn abandoned_child_leaves_nothing_behind() {
+    let mut command = shell(&format!("sleep 300 & {PRINT_CHILD}; wait"));
+    command.stdout(Stdio::piped());
+    let (mut child, group) = spawn(&mut command, Console::Own).unwrap();
+    let mut output = io::BufReader::new(child.stdout.take().unwrap());
+    let mut background = String::new();
+    io::BufRead::read_line(&mut output, &mut background).unwrap();
+    assert!(is_alive(background.trim()));
+
+    abandon(&mut child, group);
+    wait_until_dead(background.trim());
+    // The end of the output is what the readers wait for.
+    output.read_to_string(&mut background).unwrap();
+}
+
 #[test]
 fn timeout_kills_the_child_and_its_children() {
     let supervision = Supervision { timeout: ENOUGH_TO_START, stop: &StopFlag::never() };

@@ -186,10 +186,17 @@ fn supervise(
             .map(|(mut reader, sink)| scope.spawn(move || io::copy(&mut reader, sink)))
             .collect();
         let ending = wait_for_end(&mut child, &group, supervision, guard);
+        let group = match ending {
+            Ok(_) => Some(group),
+            Err(_) => {
+                abandon(&mut child, group);
+                None
+            }
+        };
         for copy in copies {
             copy.join().expect("copying output does not panic").context("cannot keep the output")?;
         }
-        if let Ok(Ending::Exited(_)) = ending {
+        if let (Some(group), Ok(Ending::Exited(_))) = (group, &ending) {
             group.release()?;
         }
         ending
@@ -228,6 +235,14 @@ fn wait_for_end(
         }
         thread::sleep(POLL_INTERVAL);
     }
+}
+
+/// Without this, the readers of the output would wait for a child that could not be ended properly.
+/// On Windows the end of the group also ends everything in it.
+fn abandon(child: &mut Child, group: ProcessGroup) {
+    drop(group);
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn kill_group(child: &mut Child, group: &ProcessGroup) -> Result<()> {
