@@ -1,5 +1,18 @@
 //! Runs the user's own command after a result.
 
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
+pub use self::unix::check_command_line;
+#[cfg(unix)]
+use self::unix::shell;
+#[cfg(windows)]
+pub use self::windows::check_command_line;
+#[cfg(windows)]
+use self::windows::shell;
 use crate::local::NotifySettings;
 use crate::process::{self, Ending, Supervision};
 use crate::stop::StopFlag;
@@ -40,8 +53,8 @@ impl Notifier<'_> {
     /// The commit subject is left out on purpose. Whoever writes a commit chooses it, and a
     /// command such as `osascript -e "... $SUBJECT"` would run it as code.
     fn command(&self, record: &RunRecord) -> Command {
-        let mut command = Command::new("sh");
-        command.args(["-c", &self.settings.run]).current_dir(self.directory);
+        let mut command = shell(&self.settings.run);
+        command.current_dir(self.directory);
         command.env("TOUCHSTONE_CI_COMMIT", record.commit.as_str());
         // Same spelling as in `list --json`.
         command.env("TOUCHSTONE_CI_RESULT", record.status.name().replace(' ', "-"));

@@ -216,6 +216,8 @@ fn check_steps(steps: &[Step]) -> Result<()> {
 }
 
 fn check_workspace_path(path: &str) -> Result<()> {
+    #[cfg(windows)]
+    ensure!(!path.contains('\\'), "`{path}` has to be written with `/`, as in the container");
     let is_safe = is_plain_relative(Path::new(path)) && !path.contains(char::is_control);
     ensure!(is_safe, "`{path}` is not a relative path below the repository");
     Ok(())

@@ -3,6 +3,10 @@ use std::io::Read;
 
 const LONG: Duration = Duration::from_secs(30);
 const SHORT: Duration = Duration::from_millis(200);
+#[cfg(unix)]
+const ENOUGH_TO_START: Duration = SHORT;
+#[cfg(windows)]
+const ENOUGH_TO_START: Duration = Duration::from_secs(5);
 
 fn shell(script: &str) -> Command {
     let mut command = Command::new("sh");
@@ -10,6 +14,22 @@ fn shell(script: &str) -> Command {
     command
 }
 
+/// Prints the number that the system gives to the child in the background.
+#[cfg(unix)]
+const PRINT_CHILD: &str = "echo $!";
+/// The shell of Git counts in its own way. The number that Windows uses is only final once `sleep`
+/// has replaced the copy of the shell that starts it.
+#[cfg(windows)]
+const PRINT_CHILD: &str = "until grep -q sleep /proc/$!/cmdline; do sleep 0.1; done; cat /proc/$!/winpid";
+
+#[cfg(windows)]
+fn is_alive(pid: &str) -> bool {
+    let filter = format!("PID eq {pid}");
+    let output = Command::new("tasklist").args(["/nh", "/fo", "csv", "/fi", &filter]).output().unwrap();
+    String::from_utf8_lossy(&output.stdout).contains(&format!("\"{pid}\""))
+}
+
+#[cfg(unix)]
 fn is_alive(pid: &str) -> bool {
     let state = Command::new("ps").args(["-o", "stat=", "-p", pid]).output().unwrap().stdout;
     let state = String::from_utf8(state).unwrap();
@@ -35,11 +55,31 @@ fn log_keeps_the_order_of_stdout_and_stderr() {
 
 #[test]
 fn timeout_kills_the_child_and_its_children() {
-    let supervision = Supervision { timeout: SHORT, stop: &StopFlag::never() };
+    let supervision = Supervision { timeout: ENOUGH_TO_START, stop: &StopFlag::never() };
     let mut log = Vec::new();
-    let ending = run_logged(shell("sleep 300 & echo $!; wait"), &supervision, &mut log).unwrap();
+    let script = format!("sleep 300 & {PRINT_CHILD}; wait");
+    let ending = run_logged(shell(&script), &supervision, &mut log).unwrap();
     assert_eq!(ending, Ending::TimedOut);
-    wait_until_dead(String::from_utf8(log).unwrap().trim());
+    let child = String::from_utf8(log).unwrap();
+    assert!(child.trim().parse::<u32>().is_ok(), "{child:?}");
+    wait_until_dead(child.trim());
+}
+
+#[test]
+fn what_an_ended_command_left_running_goes_on() {
+    let supervision = Supervision { timeout: LONG, stop: &StopFlag::never() };
+    let file = std::env::temp_dir().join(format!("touchstone-ci-left-running-{}", std::process::id()));
+    let path = file.to_str().unwrap().replace('\\', "/");
+    let script = format!("(sleep 1; echo done > '{path}') > /dev/null 2>&1 &");
+    let ending = run_logged(shell(&script), &supervision, &mut Vec::new()).unwrap();
+    assert!(matches!(ending, Ending::Exited(status) if status.success()));
+    assert!(!file.exists());
+    let started = Instant::now();
+    while !file.exists() {
+        assert!(started.elapsed() < LONG, "the second process was ended");
+        thread::sleep(POLL_INTERVAL);
+    }
+    std::fs::remove_file(file).unwrap();
 }
 
 #[test]
@@ -107,7 +147,7 @@ fn pipe_does_not_leak_into_a_child_of_another_thread() {
     const CHILDREN: usize = 100;
     let started = Instant::now();
     thread::scope(|scope| {
-        let start_child = |_| spawn(Command::new("sleep").arg("30")).unwrap();
+        let start_child = |_| spawn(Command::new("sleep").arg("30"), Console::Own).unwrap();
         let spawning = scope.spawn(move || (0..CHILDREN).map(start_child).collect::<Vec<_>>());
         while !spawning.is_finished() {
             let (mut reader, writer) = pipe().unwrap();
@@ -115,7 +155,7 @@ fn pipe_does_not_leak_into_a_child_of_another_thread() {
             // Waits for the end of every child that got the write end.
             assert_eq!(reader.read(&mut [0]).unwrap(), 0);
         }
-        for mut child in spawning.join().unwrap() {
+        for (mut child, _group) in spawning.join().unwrap() {
             child.kill().unwrap();
             child.wait().unwrap();
         }

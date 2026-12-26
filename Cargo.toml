@@ -1,6 +1,6 @@
 [package]
 name = "touchstone-ci"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.89"
 description = "Tests every new commit of a local git branch in an isolated Docker container"
@@ -14,10 +14,22 @@ publish = false
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
-nix = { version = "0.32.0", default-features = false, features = ["signal"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-signal-hook = { version = "0.4.6", default-features = false }
 tar = { version = "0.4.47", default-features = false }
 toml = "1.2.3"
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["signal"] }
+signal-hook = { version = "0.4.6", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+] }

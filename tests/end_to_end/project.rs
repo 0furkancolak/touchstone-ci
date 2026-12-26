@@ -1,8 +1,8 @@
 //! A repository with a step file, and the touchstone-ci program to run on it.
 
+use crate::host;
 use crate::repository::TestRepository;
 use std::fs::{self, File};
-use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output};
 use std::thread;
@@ -17,6 +17,8 @@ echo \"4 $0\" >&2
 echo 5; exit 9";
 pub const MIXED_LOG: &str =
     "[touchstone-ci] step: first\n1\n2\n3 'x'\n4 sh\n5\n[touchstone-ci] first: failed";
+
+const FAKE_DOCKER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/end_to_end/fake_docker.sh");
 
 pub enum Engine {
     Fake,
@@ -42,8 +44,7 @@ impl Project {
         repository.commit("add steps");
         let project = Self { repository, engine };
         fs::create_dir_all(project.docker_dir().join("bin")).unwrap();
-        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/end_to_end/fake_docker.sh");
-        symlink(script, project.docker_dir().join("bin/docker")).unwrap();
+        host::install_fake_docker(FAKE_DOCKER, &project.docker_dir().join("bin"));
         project
     }
 
@@ -81,9 +82,13 @@ impl Project {
         let mut command = Command::new(env!("CARGO_BIN_EXE_touchstone-ci"));
         command.current_dir(self.repository.path()).args(arguments);
         if let Engine::Fake = self.engine {
-            let path = std::env::var("PATH").unwrap();
-            command.env("PATH", format!("{}:{path}", self.docker_dir().join("bin").display()));
-            command.env("FAKE_DOCKER_DIR", self.docker_dir());
+            let path = std::env::var_os("PATH").unwrap();
+            let directories = [self.docker_dir().join("bin")].into_iter().chain(std::env::split_paths(&path));
+            command.env("PATH", std::env::join_paths(directories).unwrap());
+            // The script cuts paths into pieces at `/`.
+            let docker_dir = self.docker_dir().to_str().unwrap().replace(std::path::MAIN_SEPARATOR, "/");
+            command.env("FAKE_DOCKER_DIR", docker_dir);
+            command.env("FAKE_DOCKER_SCRIPT", FAKE_DOCKER);
         }
         command
     }
@@ -99,7 +104,9 @@ impl Project {
     pub fn spawn(&self, arguments: &[&str]) -> Background {
         let stdout = File::create(self.stdout_path()).unwrap();
         let stderr = File::create(self.stderr_path()).unwrap();
-        Background(self.command(arguments).stdout(stdout).stderr(stderr).spawn().unwrap())
+        let mut command = self.command(arguments);
+        host::prepare_for_signals(&mut command);
+        Background(command.stdout(stdout).stderr(stderr).spawn().unwrap())
     }
 
     /// What the last spawned program wrote to stdout so far.
@@ -131,8 +138,7 @@ pub struct Background(Child);
 
 impl Background {
     pub fn signal(&self, name: &str) {
-        let sent = Command::new("kill").args(["-s", name, &self.0.id().to_string()]).status().unwrap();
-        assert!(sent.success());
+        host::send_signal(&self.0, name);
     }
 
     pub fn exit_code(&mut self) -> Option<i32> {

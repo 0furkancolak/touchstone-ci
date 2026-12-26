@@ -30,8 +30,20 @@ fn network_can_be_opened() {
     assert!(arguments("image = 'a'\nnetwork = 'bridge'").contains("--network bridge"));
 }
 
+#[cfg(windows)]
 #[test]
 fn exit_status_becomes_a_step_ending() {
+    use std::os::windows::process::ExitStatusExt;
+
+    assert_eq!(step_ending(ExitStatus::from_raw(0)), StepEnding::Passed);
+    assert_eq!(step_ending(ExitStatus::from_raw(3)), StepEnding::Failed { exit_code: 3 });
+}
+
+#[cfg(unix)]
+#[test]
+fn exit_status_becomes_a_step_ending() {
+    use std::os::unix::process::ExitStatusExt;
+
     assert_eq!(step_ending(ExitStatus::from_raw(0)), StepEnding::Passed);
     assert_eq!(step_ending(ExitStatus::from_raw(3 << 8)), StepEnding::Failed { exit_code: 3 });
     assert_eq!(step_ending(ExitStatus::from_raw(9)), StepEnding::Failed { exit_code: 137 });

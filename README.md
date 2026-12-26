@@ -10,18 +10,31 @@ Yerel git dallarını izler, gelen her commit'i ağsız ve sınırlı bir Docker
 
 ## Kurulum
 
-Gerekenler: git 2.31 veya üstü, `docker` komutu ve çalışan bir Docker.
-
-touchstone-ci, Docker'a yalnızca `docker` komutuyla ulaşır. Bu yüzden soketi aramaz, `docker` hangi adresi kullanıyorsa (`DOCKER_HOST` veya seçili `docker context`) onu kullanır. macOS'ta OrbStack ek ayar istemez.
-
-**Paketten:** macOS (Apple Silicon) ve Linux (x86-64) paketleri, bir sürüm yayımlandığında [Releases](https://github.com/0furkancolak/touchstone-ci/releases) sayfasında bulunur. Paketi açıp programı `PATH` içindeki bir dizine kopyalayabilirsiniz:
+**macOS ve Linux**, [Homebrew](https://brew.sh) ile. Mac paketi Apple Silicon ve Intel işlemcide çalışır:
 
 ```sh
-tar -xzf touchstone-ci-0.1.0-x86_64-unknown-linux-gnu.tar.gz
-sudo install touchstone-ci-0.1.0-x86_64-unknown-linux-gnu/touchstone-ci /usr/local/bin/
+brew install 0furkancolak/tap/touchstone-ci
 ```
 
-macOS paketi `.zip` biçimindedir. Paket Apple tarafından onaylanmamışsa macOS programı ilk açılışta engeller. Bu durumda Sistem Ayarları içindeki "Gizlilik ve Güvenlik" bölümünden izin verebilir veya programı kaynaktan kurabilirsiniz.
+**Windows**, [Scoop](https://scoop.sh) ile:
+
+```powershell
+scoop bucket add 0furkancolak https://github.com/0furkancolak/scoop-bucket
+scoop install touchstone-ci
+```
+
+Gerekenler: git 2.31 veya üstü, `docker` komutu ve çalışan bir Docker.
+
+touchstone-ci, Docker'a yalnızca `docker` komutuyla ulaşır. Bu yüzden soketi aramaz, `docker` hangi adresi kullanıyorsa (`DOCKER_HOST` veya seçili `docker context`) onu kullanır. macOS'ta OrbStack ek ayar istemez. Windows'ta Docker'ın Linux konteynerleri çalıştırıyor olması gerekir, Windows konteynerleri desteklenmez.
+
+**Paketten:** [Releases](https://github.com/0furkancolak/touchstone-ci/releases) sayfasından sisteminize uygun arşivi ve `SHA256SUMS` dosyasını indirebilirsiniz. macOS (Apple Silicon ve Intel), Linux (x86-64) ve Windows (x86-64) için paket vardır. Arşivi açtıktan sonra programı `PATH` içindeki bir dizine kopyalayabilirsiniz:
+
+```sh
+tar -xzf touchstone-ci-0.1.1-x86_64-unknown-linux-gnu.tar.gz
+sudo install touchstone-ci-0.1.1-x86_64-unknown-linux-gnu/touchstone-ci /usr/local/bin/
+```
+
+macOS paketi `.zip` biçimindedir, imzalı ve Apple onaylıdır. Windows paketi imzasızdır, elle indirilirse Windows ilk açılışta uyarır.
 
 **Kaynaktan,** Rust 1.89 veya üstü ile:
 
@@ -101,7 +114,7 @@ Bütün komutlar `--repo YOL` seçeneğini, `watch`, `run`, `rerun` ve `check` a
 - `--retries SAYI` ve `--retry-wait SANİYE`: Docker sorunu yüzünden `error` alan commit yeniden denenir. Varsayılan 3 deneme ve ilk beklemede 10 saniyedir, bekleme her denemede ikiye katlanır (en çok 5 dakika). Başarısız testler yeniden denenmez.
 - `--interval SANİYE`: Dallara bakma aralığı, varsayılan 2.
 
-Durdurmak için Ctrl-C yeterlidir. Ctrl-\, `kill` (SIGTERM) ve terminalin kapanması (SIGHUP) da aynı temizliği yapar ve aynı çıkış kodlarını verir.
+Durdurmak için Ctrl-C yeterlidir. Ctrl-\, `kill` (SIGTERM) ve terminalin kapanması (SIGHUP) da aynı temizliği yapar ve aynı çıkış kodlarını verir. Windows'ta Ctrl+Break de böyledir.
 
 ### Ayarlar
 
@@ -168,8 +181,22 @@ target = "/cache/paketler"
 
 - `jobs`, `--jobs` verilmediğinde geçerlidir. Bellek ve işlemci sınırları konteyner başınadır, yani toplam kullanım bu sayıyla çarpılır.
 - `keep`, süren bir çalışmanın sonucuna dokunmaz.
-- `notify`, her sonuçtan sonra **kendi bilgisayarınızda** `sh -c` ile çalışır. Commit kimliğini, sonucu (`passed`, `failed`, `timed-out`, `error`, `list --json` ile aynı yazım) ve süreyi ortam değişkeni olarak alır. `.git/touchstone-ci` dizininde başlar. Süresi dolarsa durdurulur, hatası yalnızca uyarı olarak yazılır ve CI sonucunu değiştirmez. Ctrl-C ile durdurulan çalışmalar için çalışmaz.
+- `notify`, her sonuçtan sonra **kendi bilgisayarınızda** `sh -c` ile, Windows'ta `cmd /c` ile çalışır. Commit kimliğini, sonucu (`passed`, `failed`, `timed-out`, `error`, `list --json` ile aynı yazım) ve süreyi ortam değişkeni olarak alır. `.git/touchstone-ci` dizininde başlar. Süresi dolarsa durdurulur, hatası yalnızca uyarı olarak yazılır ve CI sonucunu değiştirmez. Ctrl-C ile durdurulan çalışmalar için çalışmaz.
 - `cache`, bir dizini konteynere salt okunur bağlar. Ağ kapalıyken önceden indirilmiş bağımlılıkları kullanmak içindir. `/`, ev dizininin tamamı, `~/.ssh`, macOS anahtar zinciri ve Docker'ın soketini içeren dizinler gibi kaynaklar reddedilir.
+
+Windows'ta aynı dosya şöyle görünür. Ters eğik çizgiler için yolu tek tırnakla yazabilirsiniz:
+
+```toml
+[notify]
+run = '(echo %TOUCHSTONE_CI_COMMIT% %TOUCHSTONE_CI_RESULT% %TOUCHSTONE_CI_SECONDS%)>> results.txt'
+
+[[cache]]
+source = 'C:\paketler'
+target = "/cache/paketler"
+```
+
+- `notify` komutu tek satır olmalıdır, `cmd` sonraki satırları çalıştırmaz.
+- `cache` kaynağı harfi olan bir sürücüde bulunmalıdır, ağ yolları (`\\sunucu\paylaşım`) reddedilir. Reddedilen dizinlere `AppData` içindeki Docker, Microsoft ve GnuPG dizinleri, `C:\ProgramData\Docker` ve `C:\Windows\System32\config` de girer.
 
 Bu ayarlar `touchstone-ci.toml` içine yazılamaz. O dosya deponun parçasıdır ve bir `git pull` onu değiştirebilir, `.git` altındaki dosyayı ise hiçbir commit değiştiremez. Commit başlığı da bildirim komutuna bilerek verilmez, çünkü onu commit'i yazan kişi belirler.
 
@@ -182,7 +209,7 @@ Bu ayarlar `touchstone-ci.toml` içine yazılamaz. O dosya deponun parçasıdır
 5. `jobs` 1'den büyükse dallar, commit'ler ve imajlar bu sınır içinde aynı anda test edilir. Aynı commit iki dalda birden gelse de bir kez test edilir.
 6. Konteyner ve geçici dizin her durumda silinir: başarı, hata, zaman aşımı, Ctrl-C ve diğer durdurma sinyalleri.
 
-Konteynerler, deponun yolunu taşıyan `touchstone-ci.owner` etiketiyle işaretlenir ve yalnızca bu etiketi taşıyanlar silinir. Paralel çalışmada her iş, ikinci bir etiketle yalnızca kendi konteynerini siler. touchstone-ci zorla kapatılırsa (`kill -9`) kalan konteyneri bir sonraki `watch`, `run` veya `clean` temizler. Bunların hiçbiri çalıştırılmazsa, başlamış konteyner adım sürelerinin toplamı artı 5 dakika sonunda kendiliğinden kapanır ve silinir.
+Konteynerler, deponun yolunu taşıyan `touchstone-ci.owner` etiketiyle işaretlenir ve yalnızca bu etiketi taşıyanlar silinir. Paralel çalışmada her iş, ikinci bir etiketle yalnızca kendi konteynerini siler. touchstone-ci zorla kapatılırsa (`kill -9`) kalan konteyneri bir sonraki `watch`, `run` veya `clean` temizler. Windows'ta çalışan `docker` komutları da touchstone-ci ile birlikte kapanır. Bunların hiçbiri çalıştırılmazsa, başlamış konteyner adım sürelerinin toplamı artı 5 dakika sonunda kendiliğinden kapanır ve silinir.
 
 Sonuçlar `.git/touchstone-ci/runs/<commit>/` altında `result.toml` ve `log.txt` (sonraki imajlar için `log-2.txt` gibi) olarak durur. Aynı commit yeniden test edilirse eski sonucun yerini yenisi alır. `stats` için adım süreleri ayrıca `history.jsonl` dosyasına eklenir, bu dosya en çok 4 MB olur.
 
@@ -205,7 +232,7 @@ Sonuçlar `.git/touchstone-ci/runs/<commit>/` altında `result.toml` ve `log.txt
 | `notify` | Bildirim komutu |
 | `progress`, `report`, `dashboard` | Olaylar, satır çıktısı ve canlı ekran |
 | `stats`, `html` | İstatistikler ve HTML rapor |
-| `git` | Commit okuma ve dışa çıkarma |
+| `git`, `git_modes` | Commit okuma ve dışa çıkarma, Windows'un saklayamadığı dosya bilgileri |
 | `store` | Sonuç, log, kilit |
 | `process` | Süre sınırı ve durdurma ile alt süreç çalıştırma |
 
@@ -221,7 +248,11 @@ cargo test -- --ignored     # gerçek Docker ile
 
 ## Sınırlar
 
-- **macOS'ta yalnızca OrbStack ile denendi** (macOS 27.3, Apple M4, OrbStack'in Docker 29.8.2 motoru, `alpine:3.20` imajı). Geçen, kalan ve süresi dolan commit'ler, ağın kapalı olması, `/private/tmp` ve `/Volumes` altından salt okunur önbellek, Ctrl-C ve SIGTERM, ulaşılamayan Docker'dan sonra yeniden deneme ve `--tui` çalıştırıldı. **Docker Desktop denenmedi.** Colima, Intel işlemcili Mac'ler ve imzalı paket de denenmedi. Linux'ta Docker 29 ile çalıştırıldı.
+- **macOS'ta yalnızca OrbStack ile denendi** (macOS 27.3, Apple M4, OrbStack'in Docker 29.8.2 motoru, `alpine:3.20` imajı). Geçen, kalan ve süresi dolan commit'ler, ağın kapalı olması, `/private/tmp` ve `/Volumes` altından salt okunur önbellek, Ctrl-C ve SIGTERM, ulaşılamayan Docker'dan sonra yeniden deneme ve `--tui` çalıştırıldı. **Docker Desktop denenmedi.** Colima da denenmedi. Aynı paketteki Intel sürümü Apple Silicon üzerinde Rosetta ile çalıştırıldı, gerçek bir Intel Mac'te denenmedi. Linux'ta Docker 29 ile çalıştırıldı.
+- **Windows'ta gerçek Docker ile hiç denenmedi.** Testler GitHub'ın Windows Server 2022 makinesinde, `docker` yerine geçen sahte bir programla koşar. Programı orada elle kullanan olmadı. Docker Desktop, `cache` bağlamaları, `--tui`, renkler ve pencerenin kapatılması bu yüzden denenmedi.
+- Windows'ta pencere kapatılınca konteynerleri silmek için birkaç saniye vardır, sonra Windows programı kapatır. Kalan konteyneri bir sonraki `watch`, `run` veya `clean` siler.
+- Windows çalıştırma iznini ve sembolik bağlantıları saklayamaz. touchstone-ci ikisini git'ten okuyup konteynere doğru aktarır, satır sonlarını da değiştirmez. Adında Windows'un izin vermediği karakter olan (`a:b` gibi) dosyalar içeren commit test edilemez, saklanacak dosyalarda böyle bir ad uyarı verir.
+- Windows'ta bir adımın betiği yaklaşık 32.000 karakterden uzun olamaz, çünkü komut satırının sınırı budur.
 - Docker'ın kısa komutlarına 60 saniye, konteyner oluşturmaya 5 dakika tanınır. Bellek ve işlemcisi dolu bir Mac'te Docker bundan yavaş kalabilir, commit o zaman `error` olur. Geç oluşan konteyneri bir sonraki `watch`, `run` veya `clean` siler.
 - Ağ kapalı olduğu için bağımlılık indiren testler çalışmaz. Bağımlılıkları içeren bir imaj hazırlayabilir, bağımlılıkları depoya koyabilir (`cargo vendor` gibi), yerel ayarlarda bir `cache` tanımlayabilir veya `network = "bridge"` yazabilirsiniz.
 - `disk_mb` yazılmazsa disk kullanımı sınırlanmaz ve bir test Docker'ın diskini doldurabilir. Yazılırsa kullanım saniyede bir ölçülür, yani hızlı yazan bir adım sınırı kısa süre aşabilir. Test edilen dosyalar hesaba katılır, imajın tanımladığı birimler (volume) katılmaz. Docker'ın kendi seçeneği `--storage-opt size` kullanılmaz, çünkü denenen Docker 29 kurulumunda hata vermeden yok sayılıyor.

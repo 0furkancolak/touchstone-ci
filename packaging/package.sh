@@ -8,6 +8,13 @@ cd "$(dirname "$0")/.."
 name=$(sed -n 's/^name = "\(.*\)"/\1/p' Cargo.toml | head -1)
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 target=$(rustc -vV | sed -n 's/^host: //p')
+# One Mac package runs on Apple Silicon and Intel.
+mac_targets=(aarch64-apple-darwin x86_64-apple-darwin)
+exe=""
+case "$target" in
+    *-apple-darwin) target=universal-apple-darwin ;;
+    *-windows-*) exe=.exe ;;
+esac
 folder="$name-$version-$target"
 info_plist=packaging/macos/Info.plist
 features=()
@@ -35,9 +42,24 @@ make_app() {
 
 # Panic messages contain source paths. Without this, the home directory of the builder is public.
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
+if [ -n "$exe" ]; then
+    cargo_home=$(cygpath -w "$cargo_home")
+fi
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo"
-cargo build --release --locked ${features[@]+"${features[@]}"}
-binary="${CARGO_TARGET_DIR:-target}/release/$name"
+out="${CARGO_TARGET_DIR:-target}"
+if [ "$target" = universal-apple-darwin ]; then
+    programs=()
+    for mac_target in "${mac_targets[@]}"; do
+        cargo build --release --locked --target "$mac_target" ${features[@]+"${features[@]}"}
+        programs+=("$out/$mac_target/release/$name")
+    done
+    mkdir -p "$out/universal"
+    binary="$out/universal/$name"
+    lipo -create "${programs[@]}" -output "$binary"
+else
+    cargo build --release --locked ${features[@]+"${features[@]}"}
+    binary="$out/release/$name$exe"
+fi
 if grep -aqF "$cargo_home/" "$binary"; then
     echo "$binary contains the path $cargo_home" >&2
     exit 1
@@ -59,9 +81,13 @@ if [ "$(uname)" = Darwin ]; then
     archive="$folder.zip"
     rm -f "dist/$archive"
     ditto -c -k --keepParent "dist/$folder" "dist/$archive"
+elif [ -n "$exe" ]; then
+    archive="$folder.zip"
+    rm -f "dist/$archive"
+    (cd dist && 7z a -bso0 "$archive" "$folder")
 else
     archive="$folder.tar.gz"
     tar -C dist -czf "dist/$archive" "$folder"
 fi
-"dist/$folder/$name" --version
+"dist/$folder/$name$exe" --version
 echo "dist/$archive"

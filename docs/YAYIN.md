@@ -36,6 +36,6 @@ Bu dosyalar ve değerler repoya konmaz. İmzalama ve Apple onayı 25.12.2026'da 
    python3 packaging/licenses.py
    ```
 3. Actions → Release → Run workflow ile paketleri etiketsiz deneyebilirsiniz.
-4. `v0.1.0` gibi, sürümle aynı adı taşıyan bir etiket gönderdiğinizde `Release` işi testleri macOS ve Linux'ta çalıştırır, paketleri ve `SHA256SUMS` dosyasını bir taslak sürüme ekler. Taslağı yalnızca siz görürsünüz ve elle yayınlarsınız.
+4. `v0.1.0` gibi, sürümle aynı adı taşıyan bir etiket gönderdiğinizde `Release` işi testleri macOS, Linux ve Windows'ta çalıştırır, paketleri ve `SHA256SUMS` dosyasını bir taslak sürüme ekler. Taslağı yalnızca siz görürsünüz ve elle yayınlarsınız.
 
 Özel repoda macOS dakikaları Linux'un on katı sayılır. Herkese açık repoda Actions ücretsizdir.

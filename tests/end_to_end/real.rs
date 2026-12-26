@@ -5,6 +5,7 @@
 //! cargo test -- --ignored
 //! ```
 
+use crate::host::resolve;
 use crate::project::{Engine, MIXED_LOG, MIXED_STEP, Project, wait_until};
 use std::process::Command;
 
@@ -24,7 +25,7 @@ fn docker(arguments: &[&str]) -> String {
 }
 
 fn containers(project: &Project) -> usize {
-    let state = project.repository.path().canonicalize().unwrap().join(".git/touchstone-ci");
+    let state = resolve(project.repository.path()).join(".git/touchstone-ci");
     let filter = format!("label=touchstone-ci.owner={}", state.display());
     docker(&["ps", "--all", "--quiet", "--filter", &filter]).lines().count()
 }
@@ -133,7 +134,7 @@ fn container_of_a_killed_process_is_removed_later() {
 fn cache_can_be_read_but_not_written() {
     let project =
         project("cat /cache/data; echo changed > /cache/data; test ! -e /cache/new && ! touch /cache/new");
-    let cache = project.repository.path().canonicalize().unwrap().join(".git/cache");
+    let cache = resolve(project.repository.path()).join(".git/cache");
     std::fs::create_dir(&cache).unwrap();
     std::fs::write(cache.join("data"), "cached\n").unwrap();
     project.write_local_settings(&format!("[[cache]]\nsource = '{}'\ntarget = '/cache'", cache.display()));

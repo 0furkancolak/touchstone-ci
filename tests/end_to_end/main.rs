@@ -2,6 +2,7 @@
 mod closed_terminal;
 mod faked;
 mod helpers;
+mod host;
 mod jobs;
 mod local_settings;
 mod project;

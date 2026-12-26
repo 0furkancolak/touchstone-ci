@@ -13,6 +13,41 @@ fn export(files: &TestRepository, commit: &CommitId) -> PathBuf {
     target
 }
 
+#[cfg(unix)]
+fn is_executable(exported: &Path, name: &str) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    exported.join(name).metadata().unwrap().permissions().mode() & 0o100 != 0
+}
+
+#[cfg(windows)]
+fn is_executable(exported: &Path, name: &str) -> bool {
+    let modes = git_modes::GitModes::of(exported).unwrap();
+    modes.get(&exported.join(name)) == Some(git_modes::SpecialMode::Executable)
+}
+
+/// With the settings that Git for Windows proposes to its users.
+#[cfg(windows)]
+#[test]
+fn export_keeps_links_and_the_line_ends_of_linux() {
+    let files = TestRepository::new();
+    files.git(&["config", "core.autocrlf", "true"]);
+    files.write("script.sh", "echo 1\necho 2\n");
+    files.write("target", "script.sh");
+    let object = files.git(&["hash-object", "-w", "target"]);
+    files.git(&["add", "--all"]);
+    files.git(&["update-index", "--add", "--cacheinfo", &format!("120000,{object},link")]);
+    files.git(&["commit", "--quiet", "--message", "files"]);
+    let commit = commit_id(&files.git(&["rev-parse", "HEAD"]));
+
+    let target = export(&files, &commit);
+
+    assert_eq!(fs::read_to_string(target.join("script.sh")).unwrap(), "echo 1\necho 2\n");
+    assert_eq!(fs::read_to_string(target.join("link")).unwrap(), "script.sh");
+    let modes = git_modes::GitModes::of(&target).unwrap();
+    assert_eq!(modes.get(&target.join("link")), Some(git_modes::SpecialMode::Link));
+}
+
 #[test]
 fn commit_ids_are_full_hexadecimal_ids() {
     for text in ["", "abc", "../../../../../../../../../../etc/passwdx", &"g".repeat(40), &"a".repeat(41)] {
@@ -92,9 +127,8 @@ fn export_has_the_commit_and_leaves_the_user_alone() {
 
     assert_eq!(fs::read_to_string(target.join("file.txt")).unwrap(), "committed");
     assert!(!target.join("untracked.txt").exists());
-    let mode =
-        std::os::unix::fs::PermissionsExt::mode(&target.join("script.sh").metadata().unwrap().permissions());
-    assert_ne!(mode & 0o100, 0, "the executable bit is kept");
+    assert!(is_executable(&target, "script.sh"), "the executable bit is kept");
+    assert!(!is_executable(&target, "file.txt"));
     assert_eq!(fs::read_to_string(files.path().join("file.txt")).unwrap(), "edited");
     assert_eq!(fs::read(files.path().join(".git/index")).unwrap(), index_before);
 }

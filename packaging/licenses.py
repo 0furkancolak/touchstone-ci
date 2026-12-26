@@ -15,7 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 LIST = ROOT / "THIRD_PARTY_LICENSES.txt"
-TARGETS = ["aarch64-apple-darwin", "x86_64-unknown-linux-gnu"]
+TARGETS = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 RULE = "=" * 80 + "\n"
 TEMPLATE_LINE = re.compile(r"^.*<(?:copyright holders?|owner)>.*$", re.MULTILINE)
 CRATE_LINE = re.compile(r"^  (\S+ \d\S*)$", re.MULTILINE)

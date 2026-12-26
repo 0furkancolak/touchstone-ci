@@ -1,7 +1,15 @@
 //! A flag that Ctrl-C and similar signals raise and every long operation looks at.
 
-use anyhow::{Context, Result};
-use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
+use self::unix::raise_on_signals;
+#[cfg(windows)]
+use self::windows::raise_on_signals;
+use anyhow::Result;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -13,12 +21,11 @@ const SLEEP_SLICE: Duration = Duration::from_millis(50);
 pub struct StopFlag(Arc<AtomicBool>);
 
 impl StopFlag {
-    /// Raised by Ctrl-C, Ctrl-\\, a closed terminal and a plain `kill`.
+    /// Raised by Ctrl-C, Ctrl-\\, a closed terminal and a plain `kill`. On Windows by Ctrl+C,
+    /// Ctrl+Break and a closed window.
     pub fn from_signals() -> Result<Self> {
         let flag = Self::default();
-        for signal in [SIGINT, SIGQUIT, SIGHUP, SIGTERM] {
-            signal_hook::flag::register(signal, Arc::clone(&flag.0)).context("cannot handle stop signals")?;
-        }
+        raise_on_signals(&flag)?;
         Ok(flag)
     }
 

@@ -58,7 +58,7 @@ fn recover_marks_abandoned_runs_and_removes_files() {
     std::mem::forget(fixture.store.create_work_dir(&abandoned).unwrap());
 
     // The fixture holds the real lock, any other one shows the same.
-    let lock = StoreLock { _file: File::open("/dev/null").unwrap() };
+    let lock = StoreLock { _file: File::open(if cfg!(windows) { "NUL" } else { "/dev/null" }).unwrap() };
     fixture.store.recover(&lock).unwrap();
 
     assert_eq!(readable_runs(&fixture)[0].status, Status::Interrupted);

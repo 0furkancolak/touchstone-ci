@@ -78,6 +78,10 @@ fn printable_char(character: char) -> char {
 
 /// Prints a log with the colors of the test output and colored notes.
 pub fn print_colored(log: &str) -> Result<()> {
+    // The console of Windows only understands colors once a program asks for it. A file gets them
+    // in any case.
+    #[cfg(windows)]
+    ratatui::crossterm::ansi_support::supports_ansi();
     write_answer(&colored(log))
 }
 

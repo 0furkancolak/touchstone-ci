@@ -1,10 +1,8 @@
 //! The whole program with a stand-in for the docker command.
 
+use crate::host::{END_SIGNALS, HANGING_STEP, assert_step_is_gone, end_step_of_killed_program};
 use crate::project::{MIXED_LOG, MIXED_STEP, Project, wait_until};
 use std::fs;
-use std::process::Command;
-
-const HANGING_STEP: &str = "echo $$ > ../../pid; sleep 300 & wait";
 
 fn project(settings: &str, step: &str) -> Project {
     Project::fake(settings, step)
@@ -19,16 +17,6 @@ fn wait_for_step(project: &Project) -> String {
     let read = || fs::read_to_string(&path).unwrap_or_default();
     wait_until("the step runs", || read().ends_with('\n'));
     read().trim().to_owned()
-}
-
-fn assert_process_group_is_gone(leader: &str) {
-    wait_until("the step's processes end", || {
-        let processes = Command::new("ps").args(["-A", "-o", "pgid=,stat="]).output().unwrap().stdout;
-        !String::from_utf8(processes).unwrap().lines().any(|line| {
-            let mut fields = line.split_whitespace();
-            fields.next() == Some(leader) && !fields.next().unwrap_or_default().starts_with('Z')
-        })
-    });
 }
 
 #[test]
@@ -79,12 +67,12 @@ fn timeout_leaves_nothing_behind() {
     assert_eq!(project.run(&["run"]).status.code(), Some(1));
     assert!(project.newest_run().contains("timed out"));
     assert_eq!(containers(&project), 0);
-    assert_process_group_is_gone(&wait_for_step(&project));
+    assert_step_is_gone(&wait_for_step(&project));
 }
 
 #[test]
 fn stop_signals_leave_nothing_behind() {
-    for signal in ["INT", "TERM", "HUP", "QUIT"] {
+    for signal in END_SIGNALS {
         let project = project("", HANGING_STEP);
         let mut running = project.spawn(&["run"]);
         let step = wait_for_step(&project);
@@ -93,7 +81,7 @@ fn stop_signals_leave_nothing_behind() {
         assert_eq!(running.exit_code(), Some(130));
         assert!(project.newest_run().contains("interrupted"));
         assert_eq!(containers(&project), 0);
-        assert_process_group_is_gone(&step);
+        assert_step_is_gone(&step);
     }
 }
 
@@ -111,8 +99,7 @@ fn next_start_cleans_up_after_a_killed_process() {
     assert_eq!(containers(&project), 0);
     assert!(project.newest_run().contains("interrupted"));
 
-    // A real container takes its processes with it, the fake one runs them on the host.
-    Command::new("kill").args(["-s", "KILL", "--", &format!("-{step}")]).status().unwrap();
+    end_step_of_killed_program(&step);
 }
 
 #[test]

@@ -1,0 +1,2 @@
+# Git for Windows would otherwise change the line ends of files that become part of the program.
+* -text

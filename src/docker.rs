@@ -8,7 +8,6 @@ use crate::stop::StopFlag;
 use crate::upload;
 use anyhow::{Context, Result, bail, ensure};
 use std::io::{BufWriter, Write};
-use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, ExitStatus};
 use std::thread;
@@ -31,7 +30,6 @@ const LIFETIME_MARGIN_SECONDS: u64 = 5 * 60;
 /// OrbStack that took more than half a minute.
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(2 * 60);
 const REMOVE_RETRY_DELAY: Duration = Duration::from_millis(200);
-const SIGNAL_EXIT_BASE: i32 = 128;
 
 pub struct Docker<'a> {
     owner: String,
@@ -238,8 +236,22 @@ fn step_ending(status: ExitStatus) -> StepEnding {
     if status.success() {
         return StepEnding::Passed;
     }
+    StepEnding::Failed { exit_code: exit_code(status) }
+}
+
+#[cfg(unix)]
+fn exit_code(status: ExitStatus) -> i32 {
+    use std::os::unix::process::ExitStatusExt;
+
+    const SIGNAL_EXIT_BASE: i32 = 128;
     let killed_by = status.signal().unwrap_or_default();
-    StepEnding::Failed { exit_code: status.code().unwrap_or(SIGNAL_EXIT_BASE + killed_by) }
+    status.code().unwrap_or(SIGNAL_EXIT_BASE + killed_by)
+}
+
+/// Windows has no signals, so there always is a code.
+#[cfg(windows)]
+fn exit_code(status: ExitStatus) -> i32 {
+    status.code().unwrap_or_default()
 }
 
 fn docker<const N: usize>(arguments: [&str; N]) -> Command {

@@ -1,12 +1,12 @@
 //! Runs child processes with a time limit, a stop flag and bounded output.
 
+mod group;
+
+use self::group::{Console, ProcessGroup};
 use crate::parallel::lock;
 use crate::stop::StopFlag;
 use anyhow::{Context, Result, bail};
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
 use std::io::{self, PipeReader, PipeWriter, Write};
-use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Mutex;
 use std::thread;
@@ -159,9 +159,9 @@ fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
     io::pipe()
 }
 
-fn spawn(command: &mut Command) -> io::Result<Child> {
+fn spawn(command: &mut Command, console: Console) -> io::Result<(Child, ProcessGroup)> {
     let _alone = lock(&PIPE_OR_SPAWN);
-    command.spawn()
+    ProcessGroup::spawn(command, console)
 }
 
 fn supervise(
@@ -171,10 +171,12 @@ fn supervise(
     guard: Option<Guard>,
     streams: Vec<(PipeReader, Sink)>,
 ) -> Result<Ending> {
-    // A separate process group keeps the terminal's Ctrl-C away from the child, so that
-    // cleanup commands survive it, and lets a kill reach the child's own children.
-    command.stdin(input).process_group(0);
-    let mut child = spawn(&mut command)?;
+    // Only a command whose output nobody reads here can write to the terminal.
+    let console = if streams.is_empty() { Console::Shared } else { Console::Own };
+    command.stdin(input);
+    // The group keeps the terminal's Ctrl-C away from the child, so that cleanup commands survive
+    // it, and lets a kill reach the child's own children.
+    let (mut child, group) = spawn(&mut command, console)?;
     // The command still owns the write ends; readers see the end of output only once they close.
     drop(command);
 
@@ -183,15 +185,23 @@ fn supervise(
             .into_iter()
             .map(|(mut reader, sink)| scope.spawn(move || io::copy(&mut reader, sink)))
             .collect();
-        let ending = wait_for_end(&mut child, supervision, guard);
+        let ending = wait_for_end(&mut child, &group, supervision, guard);
         for copy in copies {
             copy.join().expect("copying output does not panic").context("cannot keep the output")?;
+        }
+        if let Ok(Ending::Exited(_)) = ending {
+            group.release()?;
         }
         ending
     })
 }
 
-fn wait_for_end(child: &mut Child, supervision: &Supervision, guard: Option<Guard>) -> Result<Ending> {
+fn wait_for_end(
+    child: &mut Child,
+    group: &ProcessGroup,
+    supervision: &Supervision,
+    guard: Option<Guard>,
+) -> Result<Ending> {
     let started = Instant::now();
     let mut last_check = started;
     loop {
@@ -203,27 +213,25 @@ fn wait_for_end(child: &mut Child, supervision: &Supervision, guard: Option<Guar
             && last_check.elapsed() >= guard.interval
         {
             if (guard.is_violated)() {
-                kill_group(child)?;
+                kill_group(child, group)?;
                 return Ok(Ending::GuardViolated);
             }
             last_check = Instant::now();
         }
         if supervision.stop.is_raised() {
-            kill_group(child)?;
+            kill_group(child, group)?;
             return Ok(Ending::Stopped);
         }
         if started.elapsed() >= supervision.timeout {
-            kill_group(child)?;
+            kill_group(child, group)?;
             return Ok(Ending::TimedOut);
         }
         thread::sleep(POLL_INTERVAL);
     }
 }
 
-fn kill_group(child: &mut Child) -> Result<()> {
-    let group = Pid::from_raw(i32::try_from(child.id())?);
-    // Fails only when the group is already gone, and then there is nothing to kill.
-    let _ = killpg(group, Signal::SIGKILL);
+fn kill_group(child: &mut Child, group: &ProcessGroup) -> Result<()> {
+    group.kill()?;
     child.wait()?;
     Ok(())
 }

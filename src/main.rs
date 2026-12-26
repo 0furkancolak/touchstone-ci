@@ -6,6 +6,8 @@ mod container;
 mod dashboard;
 mod docker;
 mod git;
+#[cfg(windows)]
+mod git_modes;
 mod html;
 mod init;
 mod local;
@@ -15,6 +17,7 @@ mod pipeline;
 mod process;
 mod progress;
 mod report;
+mod resolved_path;
 mod stats;
 mod stop;
 mod store;

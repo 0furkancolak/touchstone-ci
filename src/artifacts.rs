@@ -63,6 +63,39 @@ fn write_file(content: &mut impl io::Read, destination: &Path) -> Result<()> {
 pub fn is_plain_relative(path: &Path) -> bool {
     path.components().next().is_some()
         && path.components().all(|component| matches!(component, Component::Normal(_)))
+        && has_plain_names(path)
+}
+
+/// Every name is an ordinary one.
+#[cfg(unix)]
+fn has_plain_names(_path: &Path) -> bool {
+    true
+}
+
+/// Linux allows names that mean something else on Windows: `a:b` is a hidden part of the file `a`,
+/// `aux` is a device, and `a\b` is a file in a directory.
+#[cfg(windows)]
+fn has_plain_names(path: &Path) -> bool {
+    path.to_str().is_some_and(|text| text.trim_end_matches('/').split('/').all(is_plain_name))
+}
+
+#[cfg(windows)]
+fn is_plain_name(name: &str) -> bool {
+    const SPECIAL_CHARACTERS: [char; 8] = ['\\', ':', '*', '?', '"', '<', '>', '|'];
+    let has_special_character = name.contains(SPECIAL_CHARACTERS) || name.contains(char::is_control);
+    !has_special_character && !name.ends_with([' ', '.']) && !is_device(name)
+}
+
+#[cfg(windows)]
+fn is_device(name: &str) -> bool {
+    const DEVICES: [&str; 6] = ["con", "prn", "aux", "nul", "conin$", "conout$"];
+    let stem = name.split('.').next().unwrap_or_default().trim_end().to_lowercase();
+    let port = stem.strip_prefix("com").or_else(|| stem.strip_prefix("lpt"));
+    let is_port = port.is_some_and(|number| {
+        let mut characters = number.chars();
+        matches!(characters.next(), Some('0'..='9' | '¹' | '²' | '³')) && characters.next().is_none()
+    });
+    is_port || DEVICES.contains(&stem.as_str())
 }
 
 struct BoundedFile {

@@ -4,24 +4,27 @@
 //! They live in `.git/touchstone-ci/local.toml`, because git never writes there. The step file is
 //! part of the repository, so a pull or a checkout could change it.
 
+#[cfg(unix)]
+mod unix;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(unix)]
+use self::unix::exposed_private_dir;
+#[cfg(windows)]
+use self::windows::exposed_private_dir;
 use crate::config::{check_range, read_bounded};
+use crate::notify::check_command_line;
+use crate::resolved_path;
 use crate::store::Store;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
-use std::fs;
 use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf};
 
 const FILE_NAME: &str = "local.toml";
 pub const JOBS_RANGE: RangeInclusive<usize> = 1..=64;
 const NOTIFY_SECONDS_RANGE: RangeInclusive<u64> = 1..=300;
-
-/// Would let a step control docker, and with it the host, or read keys.
-const PRIVATE_SYSTEM_DIRS: [&str; 3] = ["/run", "/var/run", "/var/lib/docker"];
-const PRIVATE_HOME_DIRS: [&str; 7] =
-    [".docker", ".colima", ".orbstack", ".ssh", ".gnupg", ".aws", "Library/Keychains"];
-/// Where macOS shows /Users and /private a second time, without a symbolic link that could be resolved.
-const MACOS_DATA_VOLUME: &str = "/System/Volumes/Data";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -71,6 +74,7 @@ impl LocalSettings {
         if let Some(notify) = &settings.notify {
             ensure!(!notify.run.trim().is_empty(), "`notify.run` is empty");
             ensure!(!notify.run.contains('\0'), "`notify.run` contains a NUL character");
+            check_command_line(&notify.run)?;
             check_range("notify.timeout_seconds", notify.timeout_seconds, NOTIFY_SECONDS_RANGE)?;
         }
         if let Some(jobs) = settings.jobs {
@@ -88,36 +92,22 @@ impl LocalSettings {
 /// Returns the path without symbolic links, so that the checked directory is the mounted one.
 fn checked_source(source: &Path) -> Result<PathBuf> {
     ensure!(source.is_absolute(), "cache source {} is not an absolute path", source.display());
-    let source = fs::canonicalize(source).with_context(|| format!("no cache source {}", source.display()))?;
+    let source =
+        resolved_path::resolve(source).with_context(|| format!("no cache source {}", source.display()))?;
     ensure!(source.is_dir(), "cache source {} is not a directory", source.display());
     check_mount_path(&source)?;
-    for private in private_dirs() {
-        if source.starts_with(&private) || private.starts_with(&source) {
-            bail!("cache source {} would expose {}", source.display(), private.display());
-        }
+    if let Some(private) = exposed_private_dir(&source)? {
+        bail!("cache source {} would expose {}", source.display(), private.display());
     }
     Ok(source)
 }
 
-fn private_dirs() -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let home_dirs = home.iter().flat_map(|home| PRIVATE_HOME_DIRS.map(|name| real_path(home).join(name)));
-    let system_dirs = PRIVATE_SYSTEM_DIRS.iter().map(|path| real_path(Path::new(path)));
-    system_dirs.chain(home_dirs).flat_map(|path| [below_data_volume(&path), path]).collect()
-}
-
-/// macOS keeps /var behind a symbolic link. A path that does not exist needs no resolving.
-fn real_path(path: &Path) -> PathBuf {
-    fs::canonicalize(path).unwrap_or_else(|_| path.to_owned())
-}
-
-fn below_data_volume(path: &Path) -> PathBuf {
-    Path::new(MACOS_DATA_VOLUME).join(path.strip_prefix("/").unwrap_or(path))
-}
-
 fn check_target(target: &Path) -> Result<()> {
     let shown = target.display();
-    ensure!(target.is_absolute() && target != Path::new("/"), "cache target {shown} is not an absolute path");
+    ensure!(
+        is_absolute_in_container(target) && target != Path::new("/"),
+        "cache target {shown} is not an absolute path"
+    );
     ensure!(
         !target.components().any(|part| part == Component::ParentDir),
         "cache target {shown} contains `..`"
@@ -127,6 +117,13 @@ fn check_target(target: &Path) -> Result<()> {
         "cache target {shown} is inside the directory of the tested files"
     );
     check_mount_path(target)
+}
+
+/// The container runs Linux on every host. Windows would also take `C:\cache` as absolute, and not
+/// `/cache`.
+fn is_absolute_in_container(target: &Path) -> bool {
+    let has_windows_syntax = cfg!(windows) && target.to_string_lossy().contains(['\\', ':']);
+    target.has_root() && !has_windows_syntax
 }
 
 /// `docker --mount` separates its options with commas and reads quotes.

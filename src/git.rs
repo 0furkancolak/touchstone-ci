@@ -1,6 +1,9 @@
 //! Reads commits from a local repository. Never writes to its working tree, index or refs.
 
+#[cfg(windows)]
+use crate::git_modes;
 use crate::process::{self, Ending, Supervision};
+use crate::resolved_path;
 use crate::stop::StopFlag;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -23,6 +26,13 @@ const INHERITED_VARIABLES: [&str; 6] =
 /// User settings that would start a daemon, leave files out or write next to the user's index.
 const EXPORT_SETTINGS: [&str; 4] =
     ["core.fsmonitor=false", "core.sparseCheckout=false", "index.sparse=false", "core.splitIndex=false"];
+
+/// Git for Windows changes line ends unless it is told not to, but the files are for Linux.
+#[cfg(windows)]
+const PLATFORM_EXPORT_SETTINGS: [&str; 4] =
+    ["core.autocrlf=false", "core.eol=lf", "core.longPaths=true", git_modes::LINKS_AS_FILES];
+#[cfg(unix)]
+const PLATFORM_EXPORT_SETTINGS: [&str; 0] = [];
 
 /// A full commit id. Always hexadecimal, so it is safe as a file name and as an argument.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,7 +82,7 @@ impl Repository {
         command.args(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
         let git_dir =
             query(command).with_context(|| format!("cannot open the repository {}", path.display()))?;
-        let git_dir = fs::canonicalize(git_dir.trim_end_matches('\n'))?;
+        let git_dir = resolved_path::resolve(Path::new(git_dir.trim_end_matches('\n')))?;
         Ok(Self { path: path.to_owned(), git_dir })
     }
 
@@ -142,16 +152,26 @@ impl Repository {
         fs::create_dir(target).with_context(|| format!("cannot create {}", target.display()))?;
         let supervision = Supervision { timeout: EXPORT_TIMEOUT, stop };
         for arguments in [["read-tree", commit.as_str()], ["checkout-index", "--all"]] {
-            let mut command = git(target);
-            for setting in EXPORT_SETTINGS {
-                command.args(["-c", setting]);
-            }
-            command.args(arguments);
-            command.env("GIT_DIR", &self.git_dir).env("GIT_WORK_TREE", target).env("GIT_INDEX_FILE", index);
-            process::run_captured(command, &supervision)
+            process::run_captured(self.export_command(target, index, &arguments), &supervision)
                 .with_context(|| format!("cannot export commit {}", commit.short()))?;
         }
+        #[cfg(windows)]
+        git_modes::write_listing(
+            self.export_command(target, index, &git_modes::LISTING_ARGUMENTS),
+            target,
+            &supervision,
+        )?;
         Ok(())
+    }
+
+    fn export_command(&self, target: &Path, index: &Path, arguments: &[&str]) -> Command {
+        let mut command = git(target);
+        for setting in EXPORT_SETTINGS.iter().chain(&PLATFORM_EXPORT_SETTINGS) {
+            command.args(["-c", setting]);
+        }
+        command.args(arguments);
+        command.env("GIT_DIR", &self.git_dir).env("GIT_WORK_TREE", target).env("GIT_INDEX_FILE", index);
+        command
     }
 }
 

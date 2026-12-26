@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- The Mac package also runs on Macs with an Intel processor.
+- A package for Windows (x86_64), for a Docker that runs Linux containers. A job object ends everything that a stopped command started, and the notify command runs with `cmd`. It was not tried with a real Docker there yet.
+- Installation with Homebrew and Scoop.
+
 ## 0.1.0
 
 First version.

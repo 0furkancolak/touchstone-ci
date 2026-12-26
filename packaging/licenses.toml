@@ -1,1 +1,6 @@
 # Read by packaging/licenses.py.
+
+[[holder]]
+crates = ["windows *", "windows-*", "windows_*"]
+notice = "Copyright (c) Microsoft Corporation."
+source = "https://github.com/microsoft/windows-rs license-mit"

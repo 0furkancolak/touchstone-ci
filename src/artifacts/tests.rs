@@ -49,6 +49,23 @@ fn paths_cannot_leave_the_target() {
     }
 }
 
+/// On Linux these are ordinary names, so a step can create them.
+#[cfg(windows)]
+#[test]
+fn names_with_another_meaning_on_windows_are_refused() {
+    for name in
+        ["..\\escaped", "C:\\escaped", "C:escaped", "file:hidden", "aux", "out/NUL.txt", "com1", "a.", "a "]
+    {
+        let fixture = Fixture::with_steps(&["pass"]);
+        let (target, result) = unpack_entries(&fixture, &[(EntryType::Regular, name, "x")]);
+        assert!(result.unwrap_err().to_string().contains("unsafe path"), "{name}");
+        assert!(!target.exists(), "{name}");
+    }
+    for name in ["console.txt", "com10", "a.b.c", ".hidden"] {
+        assert!(is_plain_relative(Path::new(name)), "{name}");
+    }
+}
+
 #[test]
 fn links_are_left_out() {
     let fixture = Fixture::with_steps(&["pass"]);

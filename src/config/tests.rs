@@ -58,6 +58,25 @@ fn rejects_missing_or_empty_steps() {
     assert!(error_of("image = 'a'\n[[steps]]\nname = \"\\u001b[2J\"\nrun = 'x'").contains("control"));
 }
 
+/// Windows has no endless file, so this one is only much too large.
+#[cfg(windows)]
+#[test]
+fn does_not_read_large_files() {
+    let path = std::env::temp_dir().join(format!("touchstone-ci-large-{}", std::process::id()));
+    File::create(&path).unwrap().set_len(1 << 40).unwrap();
+    let error = Config::load(&path).unwrap_err();
+    std::fs::remove_file(path).unwrap();
+    assert!(format!("{error:#}").contains("larger than"));
+}
+
+#[cfg(windows)]
+#[test]
+fn paths_are_written_as_in_the_container() {
+    let error = error_of(&format!("image = 'a'\n{STEP}artifacts = ['out\\report']"));
+    assert!(error.contains("with `/`"), "{error}");
+}
+
+#[cfg(unix)]
 #[test]
 fn does_not_read_endless_files() {
     let error = Config::load(Path::new("/dev/zero")).unwrap_err();
