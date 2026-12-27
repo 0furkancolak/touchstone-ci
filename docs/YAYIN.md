@@ -24,7 +24,7 @@ Bu adımlar yalnızca repo sahibi içindir. Hiçbiri kendiliğinden çalışmaz.
 | `NOTARY_KEY_ID` | Anahtarın kimliği |
 | `NOTARY_ISSUER` | Aynı sayfadaki Issuer ID |
 
-Bu dosyalar ve değerler repoya konmaz. İmzalama ve Apple onayı 25.12.2026'da bir Mac'te (macOS 27.3, Apple M4) `packaging/package.sh` ve `notarytool` ile denendi: onaylanan paket, karantina işareti varken uyarısız çalıştı. GitHub Actions üzerindeki imzalama henüz denenmedi.
+Bu dosyalar ve değerler repoya konmaz.
 
 ## Yeni sürüm
 

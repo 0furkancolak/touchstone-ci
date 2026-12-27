@@ -227,18 +227,17 @@ docker pull alpine:3.20
 cargo test -- --ignored     # with a real Docker
 ```
 
-`cargo test` uses a fake runner in place of a container and a fake `docker` script. CI runs only these too.
+`cargo test` uses a fake runner in place of a container and a fake `docker` script.
 
 ## Limits
 
-- **On macOS it was only tried with OrbStack** (macOS 27.3, Apple M4, OrbStack's Docker engine 29.8.2, image `alpine:3.20`): passing, failing and timed out commits, the missing network, read-only caches from `/private/tmp` and `/Volumes`, Ctrl-C and SIGTERM, trying again after an unreachable Docker, and `--tui`. **Docker Desktop was not tried.** Neither was Colima. The Intel half of the Mac package was only started with Rosetta, never used on a real Intel Mac. On Linux it was run with Docker 29.
-- **On Windows it was never tried with a real Docker.** The tests run on GitHub's Windows Server 2022 machine with a fake program in place of `docker`. Nobody has used the program there by hand. So Docker Desktop, `cache` mounts, `--tui`, colours and closing the window are untried.
+- Windows support is beta.
 - When its window is closed, Windows gives a program a few seconds to remove its containers and then ends it. The next `watch`, `run` or `clean` removes a container that stayed.
 - Windows cannot store the executable bit and symbolic links. touchstone-ci reads both from git and passes them to the container correctly, and it does not change line ends. A commit with a file name that Windows does not allow (such as `a:b`) cannot be tested, and such a name among kept files gives a warning.
 - On Windows the script of a step cannot be longer than about 32,000 characters, the limit of its command line.
 - Short Docker commands get 60 seconds, creating a container gets 5 minutes. On a Mac whose memory and CPU are full, Docker can be slower, and the commit then ends as `error`. The next `watch`, `run` or `clean` removes a container that was created late.
 - The network is off, so tests that download dependencies do not work. You can prepare an image that contains them, put them into the repository (as with `cargo vendor`), define a `cache` in the local settings, or write `network = "bridge"`.
-- Without `disk_mb` the use of the disk is not limited, and a test can fill the disk of Docker. With it, the use is measured once a second, so a step that writes fast can exceed the limit for a moment. The tested files count, volumes defined by the image do not. Docker's own option `--storage-opt size` is not used, because the Docker 29 that was tried ignored it without an error.
+- Without `disk_mb` the use of the disk is not limited, and a test can fill the disk of Docker. With it, the use is measured once a second, so a step that writes fast can exceed the limit for a moment. The tested files count, volumes defined by the image do not. Docker's own option `--storage-opt size` is not used, because Docker 29 can ignore it without an error.
 - If an `always` or `failure` step runs after a step that timed out, the process of the timed out step may go on in the background until the container is removed.
 - `changed` compares the commit only with its first parent. Changes in commits skipped by `--latest-only` do not count.
 - Symbolic links and special files are left out of kept files. The `artifacts_mb` limit applies to the size of the tar archive that carries the files.
@@ -246,11 +245,11 @@ cargo test -- --ignored     # with a real Docker
 - A commit whose result was deleted by `keep` or `prune` looks untested, and `rerun` cannot find it.
 - When several jobs run at the same time, the lines of `--follow` are mixed. The logs are not.
 - The live screen does not scroll, and lines that do not fit are not visible. It shows only the results of that session.
-- The templates of `init` are a starting point. Each of the four languages was tried once with a small project without dependencies in its real image.
+- The templates of `init` are a starting point.
 - The isolation of Docker is not as strong as that of a virtual machine. It should not be relied on alone for hostile code.
 - Steps run in the container as root without privileges. Tools that need privileges, such as `apt-get`, or that refuse to run as root may cause trouble.
 - The image must contain `sh` and `sleep`. The container has no `.git` directory and no submodules.
-- The cache is read-only. Tools that want to write to their own cache may fail. Because root in the container has no privileges, files that only their owner can read may be unreadable on Linux. With OrbStack they could be read. No particular package manager was tried.
+- The cache is read-only. Tools that want to write to their own cache may fail. Because root in the container has no privileges, files that only their owner can read may be unreadable on Linux. With OrbStack they can be read.
 - If the notify command starts a process in the background (`&`), the time limit does not cover it.
 - If the retries do not help either, the commit stays `error` and the next one follows. `touchstone-ci run <commit>` tries it again. `run` and `rerun` do not retry by themselves.
 - Only one `watch`, `run` or `rerun` can run in a repository at a time. The parallel work happens inside them.

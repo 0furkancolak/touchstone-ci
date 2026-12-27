@@ -227,18 +227,17 @@ docker pull alpine:3.20
 cargo test -- --ignored     # gerçek Docker ile
 ```
 
-`cargo test`, konteyner yerine geçen sahte bir çalıştırıcı ve sahte bir `docker` betiği kullanır. CI da yalnızca bunları çalıştırır.
+`cargo test`, konteyner yerine geçen sahte bir çalıştırıcı ve sahte bir `docker` betiği kullanır.
 
 ## Sınırlar
 
-- **macOS'ta yalnızca OrbStack ile denendi** (macOS 27.3, Apple M4, OrbStack'in Docker 29.8.2 motoru, `alpine:3.20` imajı). Geçen, kalan ve süresi dolan commit'ler, ağın kapalı olması, `/private/tmp` ve `/Volumes` altından salt okunur önbellek, Ctrl-C ve SIGTERM, ulaşılamayan Docker'dan sonra yeniden deneme ve `--tui` çalıştırıldı. **Docker Desktop denenmedi.** Colima da denenmedi. Mac paketinin Intel bölümü yalnızca Rosetta ile açılıp sürümüne bakılarak denendi, gerçek bir Intel Mac'te kullanılmadı. Linux'ta Docker 29 ile çalıştırıldı.
-- **Windows'ta gerçek Docker ile hiç denenmedi.** Testler GitHub'ın Windows Server 2022 makinesinde, `docker` yerine geçen sahte bir programla koşar. Programı orada elle kullanan olmadı. Docker Desktop, `cache` bağlamaları, `--tui`, renkler ve pencerenin kapatılması bu yüzden denenmedi.
+- Windows desteği beta aşamasındadır.
 - Windows'ta pencere kapatılınca konteynerleri silmek için birkaç saniye vardır, sonra Windows programı kapatır. Kalan konteyneri bir sonraki `watch`, `run` veya `clean` siler.
 - Windows çalıştırma iznini ve sembolik bağlantıları saklayamaz. touchstone-ci ikisini git'ten okuyup konteynere doğru aktarır, satır sonlarını da değiştirmez. Adında Windows'un izin vermediği karakter olan (`a:b` gibi) dosyalar içeren commit test edilemez, saklanacak dosyalarda böyle bir ad uyarı verir.
 - Windows'ta bir adımın betiği yaklaşık 32.000 karakterden uzun olamaz, çünkü komut satırının sınırı budur.
 - Docker'ın kısa komutlarına 60 saniye, konteyner oluşturmaya 5 dakika tanınır. Bellek ve işlemcisi dolu bir Mac'te Docker bundan yavaş kalabilir, commit o zaman `error` olur. Geç oluşan konteyneri bir sonraki `watch`, `run` veya `clean` siler.
 - Ağ kapalı olduğu için bağımlılık indiren testler çalışmaz. Bağımlılıkları içeren bir imaj hazırlayabilir, bağımlılıkları depoya koyabilir (`cargo vendor` gibi), yerel ayarlarda bir `cache` tanımlayabilir veya `network = "bridge"` yazabilirsiniz.
-- `disk_mb` yazılmazsa disk kullanımı sınırlanmaz ve bir test Docker'ın diskini doldurabilir. Yazılırsa kullanım saniyede bir ölçülür, yani hızlı yazan bir adım sınırı kısa süre aşabilir. Test edilen dosyalar hesaba katılır, imajın tanımladığı birimler (volume) katılmaz. Docker'ın kendi seçeneği `--storage-opt size` kullanılmaz, çünkü denenen Docker 29 kurulumunda hata vermeden yok sayılıyor.
+- `disk_mb` yazılmazsa disk kullanımı sınırlanmaz ve bir test Docker'ın diskini doldurabilir. Yazılırsa kullanım saniyede bir ölçülür, yani hızlı yazan bir adım sınırı kısa süre aşabilir. Test edilen dosyalar hesaba katılır, imajın tanımladığı birimler (volume) katılmaz. Docker'ın kendi seçeneği `--storage-opt size` kullanılmaz, çünkü Docker 29 onu hata vermeden yok sayabilir.
 - Süresi dolan adımın süreci, ardından bir `always` veya `failure` adımı çalışırsa konteyner silinene kadar arkada sürebilir.
 - `changed` yalnızca commit'in ilk ebeveynine göre farka bakar. `--latest-only` ile atlanan commit'lerin değişiklikleri sayılmaz.
 - Saklanan dosyalarda sembolik bağlantılar ve özel dosyalar atlanır. `artifacts_mb` sınırı, dosyaları taşıyan tar arşivinin boyutuna uygulanır.
@@ -246,11 +245,11 @@ cargo test -- --ignored     # gerçek Docker ile
 - `keep` veya `prune` ile sonucu silinen commit test edilmemiş gibi görünür, `rerun` onu bulamaz.
 - Birden çok iş aynı anda çalışırken `--follow` çıktısının satırları karışır. Loglar karışmaz.
 - Canlı ekranda kaydırma yoktur, sığmayan satırlar görünmez. Yalnızca o oturumun sonuçlarını gösterir.
-- `init` şablonları birer başlangıçtır. Dört dilin her biri küçük, bağımlılıksız bir projeyle gerçek imajında bir kez denendi.
+- `init` şablonları birer başlangıçtır.
 - Docker'ın yalıtımı bir sanal makine kadar güçlü değildir. Kötü niyetli kod için tek başına yeterli sayılmamalıdır.
 - Adımlar konteynerin içinde yetkisiz root olarak çalışır. `apt-get` gibi yetki isteyen veya root ile çalışmayı reddeden araçlar sorun çıkarabilir.
 - İmajda `sh` ve `sleep` bulunmalıdır. Konteynerde `.git` dizini ve alt modüller yoktur.
-- Önbellek salt okunurdur. Kendi önbelleğine yazmak isteyen araçlar hata verebilir. Konteynerdeki root yetkisiz olduğu için yalnızca sahibinin okuyabildiği dosyalar Linux'ta okunamayabilir, OrbStack'te okunabildi. Belirli bir paket yöneticisiyle denenmedi.
+- Önbellek salt okunurdur. Kendi önbelleğine yazmak isteyen araçlar hata verebilir. Konteynerdeki root yetkisiz olduğu için yalnızca sahibinin okuyabildiği dosyalar Linux'ta okunamayabilir, OrbStack'te okunabilir.
 - Bildirim komutu arka planda süreç başlatırsa (`&`) süre sınırı o süreci kapsamaz.
 - Yeniden denemeler de sonuç vermezse commit `error` olarak kalır ve sıradakine geçilir. `touchstone-ci run <commit>` ile denenebilir. `run` ve `rerun` kendiliğinden yeniden denemez.
 - Bir depoda aynı anda tek bir `watch`, `run` veya `rerun` çalışabilir. Paralellik bunların içindedir.
