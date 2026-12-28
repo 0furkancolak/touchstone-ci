@@ -103,7 +103,6 @@ touchstone-ci rerun          # geçmeyen commit'leri yeniden test eder
 
 - **Docker'ın yalıtımı bir sanal makine kadar güçlü değildir.** Kötü niyetli kod için tek başına yeterli sayılmamalıdır.
 - `.git/touchstone-ci/local.toml` içindeki bildirim komutu konteynerin dışında, kendi bilgisayarınızda çalışır.
-- Windows desteği beta aşamasındadır.
 - Bağımlılık indiren testler için bunları içeren bir imaj, salt okunur bir önbellek ya da `network = "bridge"` gerekir.
 - `disk_mb` yazılmazsa disk kullanımı sınırlanmaz. Kullanım saniyede bir ölçülür, hızlı yazan bir adım sınırı kısa süre aşabilir.
 - Bir depoda aynı anda tek bir `watch`, `run` veya `rerun` çalışabilir. `--jobs` bunun içinde birden çok konteyner çalıştırır.

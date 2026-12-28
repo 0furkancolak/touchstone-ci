@@ -231,7 +231,6 @@ cargo test -- --ignored     # gerçek Docker ile
 
 ## Sınırlar
 
-- Windows desteği beta aşamasındadır.
 - Windows'ta pencere kapatılınca konteynerleri silmek için birkaç saniye vardır, sonra Windows programı kapatır. Kalan konteyneri bir sonraki `watch`, `run` veya `clean` siler.
 - Windows çalıştırma iznini ve sembolik bağlantıları saklayamaz. touchstone-ci ikisini git'ten okuyup konteynere doğru aktarır, satır sonlarını da değiştirmez. Adında Windows'un izin vermediği karakter olan (`a:b` gibi) dosyalar içeren commit test edilemez, saklanacak dosyalarda böyle bir ad uyarı verir.
 - Windows'ta bir adımın betiği yaklaşık 32.000 karakterden uzun olamaz, çünkü komut satırının sınırı budur.

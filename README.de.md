@@ -103,7 +103,6 @@ Exit-Codes von `run`: 0 (bestanden), 1 (gescheitert oder Zeit überschritten), 2
 
 - **Docker isoliert schwächer als eine virtuelle Maschine.** Verlassen Sie sich bei bösartigem Code nicht allein darauf.
 - Der Benachrichtigungsbefehl in `.git/touchstone-ci/local.toml` läuft auf Ihrem eigenen Rechner, außerhalb des Containers.
-- Die Unterstützung für Windows ist Beta.
 - Tests, die Abhängigkeiten herunterladen, brauchen ein Image, das sie enthält, einen schreibgeschützten Cache oder `network = "bridge"`.
 - Ohne `disk_mb` ist die Nutzung der Festplatte unbegrenzt. Gemessen wird einmal pro Sekunde, ein schneller Schritt kann die Grenze also kurz überschreiten.
 - Pro Repository läuft nur ein `watch`, `run` oder `rerun` gleichzeitig. `--jobs` startet darin mehrere Container.

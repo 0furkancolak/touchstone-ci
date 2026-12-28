@@ -103,7 +103,6 @@ touchstone-ci rerun          # tests commits again that did not pass
 
 - **Docker isolates less than a virtual machine.** Do not rely on it alone for hostile code.
 - The notify command in `.git/touchstone-ci/local.toml` runs on your own computer, outside of the container.
-- Windows support is beta.
 - Tests that download dependencies need an image that contains them, a read-only cache, or `network = "bridge"`.
 - The use of the disk has no limit unless you set `disk_mb`. It is measured once a second, so a fast step can exceed it for a moment.
 - One `watch`, `run` or `rerun` at a time per repository. `--jobs` runs several containers inside it.

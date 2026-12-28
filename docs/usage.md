@@ -231,7 +231,6 @@ cargo test -- --ignored     # with a real Docker
 
 ## Limits
 
-- Windows support is beta.
 - When its window is closed, Windows gives a program a few seconds to remove its containers and then ends it. The next `watch`, `run` or `clean` removes a container that stayed.
 - Windows cannot store the executable bit and symbolic links. touchstone-ci reads both from git and passes them to the container correctly, and it does not change line ends. A commit with a file name that Windows does not allow (such as `a:b`) cannot be tested, and such a name among kept files gives a warning.
 - On Windows the script of a step cannot be longer than about 32,000 characters, the limit of its command line.
